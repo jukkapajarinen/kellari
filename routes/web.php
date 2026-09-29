@@ -5,6 +5,7 @@ use App\Http\Controllers\PasswordController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\SensorController;
 use App\Http\Controllers\CameraController;
+use App\Http\Controllers\AlertController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -41,6 +42,9 @@ Route::patch('/cameras/{camera}/move-up', [CameraController::class, 'moveUp'])->
 Route::patch('/cameras/{camera}/move-down', [CameraController::class, 'moveDown'])->middleware('auth')->name('cameras.move-down');
 Route::delete('/cameras/{camera}', [CameraController::class, 'destroy'])->middleware('auth')->name('cameras.destroy');
 Route::get('/cameras/{camera}/feed', [CameraController::class, 'feed'])->middleware('auth')->name('cameras.feed');
+
+Route::get('/alerts', [AlertController::class, 'list'])->middleware('auth')->name('alerts.list');
+Route::put('/alerts/settings', [AlertController::class, 'updateSettings'])->middleware('auth')->name('alerts.settings.update');
 
 Route::view('/profile', 'profile')->middleware('auth')->name('profile.edit');
 Route::put('/password', [PasswordController::class, 'update'])->middleware('auth')->name('password.update');

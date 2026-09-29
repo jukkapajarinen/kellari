@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\Alert;
 use App\Models\Camera;
 use App\Models\Sensor;
 use Illuminate\Support\Facades\View;
@@ -25,6 +26,7 @@ class AppServiceProvider extends ServiceProvider
         View::composer('layouts.app', function ($view) {
             $view->with('sensorCount', Sensor::count());
             $view->with('cameraCount', Camera::count());
+            $view->with('newAlertCount', Alert::unseen()->count());
         });
     }
 }

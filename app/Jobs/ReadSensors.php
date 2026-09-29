@@ -9,6 +9,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use App\Models\Sensor;
 use App\Models\SensorData;
+use App\Services\AlertMonitor;
 use Exception;
 use Log;
 
@@ -43,6 +44,7 @@ class ReadSensors implements ShouldQueue
     public function handle(): void
     {
       $sensors = Sensor::all();
+      $alerts = new AlertMonitor();
 
       Log::info('Starting to read BLE sensors');
 
@@ -99,6 +101,8 @@ class ReadSensors implements ShouldQueue
               $sensor->save();
 
               Log::info("Sensor data for {$sensor->name} (MAC: {$sensor->mac}) recorded successfully.");
+
+              $alerts->checkSensorReading($sensor, $battery, $temperature, $humidity);
 
           } catch (Exception $e) {
               $sensor->reachable = false;
