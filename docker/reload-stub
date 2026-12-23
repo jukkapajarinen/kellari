@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands in for smbcontrol, exportfs and systemctl in the development container.
+echo "$(basename "$0") $*: skipped, no such service in the development container"

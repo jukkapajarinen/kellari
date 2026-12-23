@@ -46,10 +46,7 @@ class SessionController
             ]);
         }
 
-        $usernameInput = $request->input('username');
-        $fieldName = filter_var($usernameInput, FILTER_VALIDATE_EMAIL) ? 'email' : 'name';
-
-        if (! Auth::attempt([$fieldName => $usernameInput, 'password' => $request->input('password')], $request->boolean('remember'))) {
+        if (! Auth::attempt($request->only('username', 'password'))) {
             RateLimiter::hit($throttleKey);
 
             throw ValidationException::withMessages([

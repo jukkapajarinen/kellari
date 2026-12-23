@@ -1,0 +1,4 @@
+*
+!deploy/sudoers
+!deploy/kellari-grant
+!docker

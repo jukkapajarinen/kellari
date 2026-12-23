@@ -1,0 +1,60 @@
+#!/bin/sh
+# Lets Kellari read and write a folder it shares, with everything in it now and
+# everything added later. Install as /usr/local/sbin/kellari-grant, owned by
+# root; the web app runs it through sudo (see deploy/sudoers).
+#
+#   kellari-grant <folder> [dlna]     dlna: also let minidlna read it
+#
+# Permissions are added as ACLs: owners and existing permissions stay.
+# Exit codes: 1 refused or failed, 3 the filesystem has no ACLs.
+
+# The only places where permissions may be changed. Keep the same as
+# KELLARI_STORAGE_ROOTS in .env. It is repeated here because this script runs as
+# root and mustn't take the web app's word for it.
+ROOTS="/srv /mnt /media"
+
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+fail() { echo "$1" >&2; exit "${2:-1}"; }
+
+user=${SUDO_USER:-www-data}
+[ "$user" != root ] || user=www-data
+
+# From here on the folder is ".", so nobody can swap it for a link to another
+# place after it has been checked.
+cd -P -- "${1:?folder missing}" 2>/dev/null || fail "$1 can't be opened"
+folder=$(pwd -P)
+
+allowed=
+for root in $ROOTS; do
+    root=$(realpath -e -- "$root" 2>/dev/null) || continue
+    case "$folder/" in "${root%/}"/*) allowed=1 ;; esac
+done
+[ "$allowed" ] || fail "$folder is not inside $ROOTS (see ROOTS in $0)"
+
+command -v setfacl >/dev/null || fail "setfacl is missing, install the acl package"
+
+acl="u:$user:rwX"
+if [ "${2:-}" = dlna ] && id minidlna >/dev/null 2>&1; then
+    acl="$acl,u:minidlna:rX"
+fi
+
+# "d:" entries are what new files and folders inherit; only folders have them.
+defaults=$(echo "$acl" | sed 's/u:/d:u:/g')
+
+if ! error=$(setfacl -m "$acl,$defaults" . 2>&1); then
+    case "$error" in *"not supported"*) fail "this filesystem has no ACLs" 3 ;; esac
+    fail "$error"
+fi
+
+# The rest can take minutes on a full drive, so it goes on in the background
+# if it isn't done soon. -P: don't follow links.
+setsid sh -c 'setfacl -R -P -m "$1" . 2>&1 | head -n 20 | logger -t kellari-grant' sh "$acl,$defaults" </dev/null >/dev/null 2>&1 &
+pid=$!
+i=0
+while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do
+    sleep 0.1
+    i=$((i + 1))
+done
+exit 0

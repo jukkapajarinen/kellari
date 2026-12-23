@@ -1,0 +1,19 @@
+# /etc/sudoers.d/kellari  (install with: sudo visudo -cf deploy/sudoers && sudo install -m 0440 deploy/sudoers /etc/sudoers.d/kellari)
+#
+# The only root commands the Kellari web app and scheduler (running as
+# www-data) may run, with their arguments fixed so nothing else is possible. The exception is
+# kellari-grant, which checks the folder it is given itself.
+
+# Read SMART data from SATA/SAS and NVMe drives.
+www-data ALL=(root) NOPASSWD: /usr/sbin/smartctl --json=c --all /dev/sd[a-z], \
+                              /usr/sbin/smartctl --json=c --all /dev/sd[a-z][a-z], \
+                              /usr/sbin/smartctl --json=c --all /dev/nvme[0-9]n[0-9]
+
+# Make Samba, the NFS server and minidlna re-read the share files Kellari writes.
+www-data ALL=(root) NOPASSWD: /usr/bin/smbcontrol smbd reload-config, \
+                              /usr/sbin/exportfs -ra, \
+                              /usr/bin/systemctl restart minidlna.service
+
+# Give www-data access to the folders that are shared. The script only accepts
+# folders inside the storage roots listed in it.
+www-data ALL=(root) NOPASSWD: /usr/local/sbin/kellari-grant

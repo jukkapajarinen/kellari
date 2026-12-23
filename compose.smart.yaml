@@ -1,0 +1,15 @@
+# Optional: real SMART data in the development container.
+#
+#   docker compose -f compose.yaml -f compose.smart.yaml up -d app
+#
+# Reading SMART needs SYS_ADMIN (NVMe), which weakens the container's isolation
+# from this computer, so it isn't part of compose.yaml. The drives are passed
+# in read-only. List your own here (see `lsblk -d`); SATA drives (/dev/sda)
+# also need SYS_RAWIO under cap_add.
+
+services:
+  app:
+    cap_add: [SYS_ADMIN]
+    devices:
+      - /dev/nvme0n1:/dev/nvme0n1:r
+      - /dev/nvme1n1:/dev/nvme1n1:r

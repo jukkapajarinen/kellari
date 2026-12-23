@@ -1,0 +1,13 @@
+#!/bin/sh
+# Prepares a fresh checkout, then runs the given command. Only the web server
+# does the setup, so one-off commands and the scheduler never race it.
+set -e
+
+if [ "$1 $2 $3" = "php artisan serve" ]; then
+    [ -f .env ] || cp .env.example .env
+    [ -f vendor/autoload.php ] || composer install --no-interaction
+    grep -q '^APP_KEY=.' .env || php artisan key:generate
+    php artisan migrate --force
+fi
+
+exec "$@"

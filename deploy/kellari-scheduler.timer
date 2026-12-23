@@ -1,0 +1,11 @@
+# /etc/systemd/system/kellari-scheduler.timer
+[Unit]
+Description=Run the Kellari scheduler every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

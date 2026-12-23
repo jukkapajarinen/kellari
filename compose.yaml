@@ -1,0 +1,47 @@
+# Local development only. See "Development with Docker" in README.md.
+#
+# Put app settings in .env, not under `environment:`, which would override it.
+
+name: kellari
+
+x-kellari: &kellari
+  image: kellari-dev
+  init: true
+  working_dir: ${PWD}
+  environment:
+    # The defaults plus overlay, the container's own root, so that the example
+    # shares under /srv have usage to show.
+    KELLARI_FILESYSTEM_TYPES: ext4,ext3,xfs,btrfs,zfs,f2fs,vfat,exfat,ntfs,ntfs3,fuseblk,overlay
+  volumes:
+    # Same path as on the host, so absolute paths in .env work in both.
+    - .:${PWD}
+    # Lets lsblk read the model and serial number of SATA/USB drives.
+    - /run/udev:/run/udev:ro
+
+services:
+  app:
+    <<: *kellari
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    # --no-reload is needed for PHP_CLI_SERVER_WORKERS; code changes still
+    # apply on the next request, .env changes need a restart.
+    command: php artisan serve --host=0.0.0.0 --port=8000 --no-reload
+    ports:
+      - "127.0.0.1:${KELLARI_PORT:-8000}:8000"
+    healthcheck:
+      test: curl -fsS -o /dev/null http://127.0.0.1:8000/login
+      interval: 5s
+      start_period: 120s
+
+  # Off by default: docker compose --profile scheduler up
+  scheduler:
+    <<: *kellari
+    profiles: [scheduler]
+    command: php artisan schedule:work
+    depends_on:
+      app:
+        condition: service_healthy
