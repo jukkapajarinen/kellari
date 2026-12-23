@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\Share;
+use App\Nas\Share;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -25,6 +25,10 @@ class FileBrowser
 
     private const PART_MAX_AGE = 86400;
 
+    public function __construct(private Shares $shares)
+    {
+    }
+
     /**
      * Where an absolute path really leads, or null when it doesn't exist, is
      * hidden or isn't in a share.
@@ -42,15 +46,13 @@ class FileBrowser
 
     /**
      * The shares that a resolved path is in and not hidden in. More than one when a folder is
-     * shared twice or a share is inside another. Pass all shares when looking
-     * up many paths, to query them only once.
+     * shared twice or a share is inside another.
      *
-     * @param  Collection<int, Share>|null  $all
      * @return Collection<int, Share>
      */
-    public function sharesOf(string $real, ?Collection $all = null): Collection
+    public function sharesOf(string $real): Collection
     {
-        return ($all ?? Share::orderBy('name')->get())->filter(function (Share $share) use ($real) {
+        return $this->shares->all()->filter(function (Share $share) use ($real) {
             $root = realpath($share->path);
 
             if ($root === false || $real === $root) {
@@ -76,14 +78,13 @@ class FileBrowser
             return null;
         }
 
-        $all = Share::orderBy('name')->get();
         $entries = [];
 
         foreach ($names as $name) {
             $path = rtrim($directory, '/')."/{$name}";
 
             // Links to outside the shares can't be opened, so don't offer them.
-            if ($name[0] === '.' || ! ($stat = @stat($path)) || (is_link($path) && $this->sharesOf((string) realpath($path), $all)->isEmpty())) {
+            if ($name[0] === '.' || ! ($stat = @stat($path)) || (is_link($path) && $this->sharesOf((string) realpath($path))->isEmpty())) {
                 continue;
             }
 

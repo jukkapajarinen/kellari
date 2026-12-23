@@ -1,5 +1,5 @@
 {{-- Shares on the dashboard, each with the usage of the filesystem it lives on. --}}
-@use('App\Models\Share')
+@use('App\Nas\Share')
 @use('App\Support\Bytes')
 
 @foreach ($shares as $share)
@@ -10,7 +10,7 @@
                 <h2><a href="{{ route('files.show', ['folder' => $share->path]) }}" class="hover:underline">{{ $share->name }}</a></h2>
                 <div class="dim mono">{{ $share->path }}</div>
             </div>
-            <x-pill :tone="$share->protocol ? 'cool' : 'dim'">{{ Share::PROTOCOLS[$share->protocol] ?? 'Not shared' }}</x-pill>
+            <x-pill tone="cool">{{ Share::PROTOCOLS[$share->protocol] }}</x-pill>
         </div>
         <div class="card-body share-body">
             @if ($volume?->present)

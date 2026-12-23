@@ -2,9 +2,10 @@
 
 A small home NAS web app for a Debian/Ubuntu box. *Kellari* is Finnish for "cellar", the place where you keep your stuff.
 
-- **Storage**: drives with SMART health, temperature, power-on time and bad sectors, plus all SMART attributes, SSD wear, logged errors and the last self-test; partitions, including whether encrypted (LUKS) ones are locked or unlocked; mounted filesystems with used and free space. Checked every five minutes.
-- **Shares**: SMB (Windows, macOS), NFS (Linux) and DLNA (TVs, media players) shares managed from the web UI. Each share uses one of the three; add the folder again under another name to offer it over a second one. Kellari writes its own share files and reloads Samba, NFS and minidlna; it never edits `/etc`.
+- **Storage**: drives with SMART health, temperature, power-on time and bad sectors, plus all SMART attributes, SSD wear, logged errors and the last self-test; partitions, including whether encrypted (LUKS) ones are locked or unlocked; mounted filesystems with used and free space, and drives from `/etc/fstab` that aren't mounted. Always read from the system itself; only SMART data is kept for five minutes.
+- **Shares**: SMB (Windows, macOS), NFS (Linux) and DLNA (TVs, media players) shares managed from the web UI. Each share uses one of the three; add the folder again under another name to offer it over a second one. Kellari writes its own share files and reloads Samba, NFS and minidlna; it never edits `/etc`. Shares that were already set up on the machine are listed too, but can't be changed here.
 - **Files**: browse the shares in the web browser, download files and upload new ones of any size. Uploads never overwrite a file. Nothing outside the shares can be opened, and hidden files are left out.
+- **No database for storage or shares**: the share files are the only place where Kellari's shares are kept. The SQLite database is for sensors and cameras.
 - **Extras (optional)**: Xiaomi Mi Bluetooth temperature/humidity sensors and ONVIF cameras, switched on with `KELLARI_SENSORS=true` / `KELLARI_CAMERAS=true`.
 
 ## Login
@@ -54,7 +55,7 @@ sudo cp deploy/nginx.conf /etc/nginx/sites-available/kellari
 sudo ln -sf /etc/nginx/sites-available/kellari /etc/nginx/sites-enabled/default
 sudo systemctl reload nginx
 
-# Scheduler, every minute
+# Scheduler, every minute: only needed for sensors and cameras
 sudo cp deploy/kellari-scheduler.service deploy/kellari-scheduler.timer /etc/systemd/system/
 sudo systemctl enable --now kellari-scheduler.timer
 
@@ -97,7 +98,7 @@ If your user ID isn't 1000, build with `env UID=$(id -u) GID=$(id -g) docker com
 
 ```sh
 php artisan kellari:check-storage   # read disks and filesystems now and print them
-php artisan kellari:apply-shares    # rewrite the Samba/NFS/DLNA files and reload the services
+php artisan kellari:apply-shares    # rewrite the Samba/NFS/DLNA files, set permissions and reload the services
 php artisan schedule:run            # what the timer runs every minute
 ```
 

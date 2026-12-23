@@ -2,44 +2,29 @@
 
 namespace App\Http\Controllers;
 
-use App\Jobs\CheckStorage;
-use App\Models\Disk;
-use App\Models\Volume;
+use App\Services\StorageInspector;
 
 class StorageController
 {
+    public function __construct(private StorageInspector $storage)
+    {
+    }
+
     /**
-     * Display drives and mounted filesystems as of the last storage check.
+     * Display the drives and filesystems as they are now.
      */
     public function list()
     {
-        return view('storage', [
-            'disks' => Disk::orderByDesc('present')->orderBy('path')->get(),
-            'volumes' => Volume::orderByDesc('present')->orderBy('mount_point')->get(),
-            'lastCheck' => Disk::max('checked_at') ?? Volume::max('checked_at'),
-        ]);
+        return view('storage', ['disks' => $this->storage->disks(), 'volumes' => $this->storage->volumes()]);
     }
 
     /**
-     * Run a storage check now instead of waiting for the scheduler.
+     * Read the SMART data again; everything else always is up to date.
      */
     public function refresh()
     {
-        CheckStorage::dispatchSync();
+        $this->storage->refresh();
 
         return redirect()->route('storage.list')->with('success', 'Storage checked.');
-    }
-
-    /**
-     * Forget a drive that has been removed for good. Only drives that are no
-     * longer detected can be forgotten; a present one would just reappear.
-     */
-    public function forget(Disk $disk)
-    {
-        abort_if($disk->present, 422, 'Only missing disks can be forgotten.');
-
-        $disk->delete();
-
-        return redirect()->route('storage.list')->with('success', "Forgot {$disk->name}.");
     }
 }

@@ -11,7 +11,7 @@
     $protocol = $value('protocol', 'smb');
 @endphp
 
-<form method="POST" action="{{ $share ? route('shares.update', $share) : route('shares.store') }}" class="add-form">
+<form method="POST" action="{{ $share ? route('shares.update', $share->id) : route('shares.store') }}" class="add-form">
     @csrf
     @if ($share)
         @method('PATCH')

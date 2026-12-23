@@ -2,7 +2,6 @@
 
 use App\Http\Middleware\EnsureModuleEnabled;
 use App\Jobs\CaptureCameras;
-use App\Jobs\CheckStorage;
 use App\Jobs\ReadSensors;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
@@ -28,7 +27,6 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions()
     ->withSchedule(function (Schedule $schedule) {
-        $schedule->job(new CheckStorage())->everyFiveMinutes()->withoutOverlapping();
         $schedule->job(new CaptureCameras())->everyMinute()->withoutOverlapping()->when(fn () => config('kellari.modules.cameras'));
         $schedule->job(new ReadSensors())->everyMinute()->withoutOverlapping()->when(fn () => config('kellari.modules.sensors'));
     })

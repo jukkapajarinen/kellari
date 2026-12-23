@@ -3,10 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Camera;
-use App\Models\Disk;
 use App\Models\Sensor;
-use App\Models\Share;
-use App\Models\Volume;
+use App\Nas\Share;
+use App\Services\Shares;
+use App\Services\StorageInspector;
 
 class DashboardController
 {
@@ -15,12 +15,10 @@ class DashboardController
      */
     private const HISTORY_SIZE = 30;
 
-    public function index()
+    public function index(Shares $allShares, StorageInspector $storage)
     {
-        $volumes = Volume::all();
-        $disks = Disk::orderBy('path')->get();
-        $shares = Share::orderBy('name')->get()
-            ->each(fn (Share $share) => $share->setRelation('volume', $share->findVolume($volumes)));
+        $disks = $storage->disks();
+        $shares = $allShares->all()->each(fn (Share $share) => $share->volume = $share->findVolume($storage->volumes()));
 
         $sensors = collect();
         $cameras = collect();
@@ -39,10 +37,9 @@ class DashboardController
             $cameras = Camera::orderBy('order')->get()->reject(fn ($camera) => ! $camera->has_snapshot);
         }
 
-        // Sensors and cameras are refreshed every minute, storage every five,
-        // so the page reloads each minute and shows the current minute mark.
+        // Sensors and cameras are refreshed every minute, so the page reloads each minute and shows the current minute mark.
         $lastUpdate = now()->startOfMinute();
 
-        return view('dashboard', compact('volumes', 'disks', 'shares', 'sensors', 'cameras', 'lastUpdate'));
+        return view('dashboard', compact('disks', 'shares', 'sensors', 'cameras', 'lastUpdate'));
     }
 }

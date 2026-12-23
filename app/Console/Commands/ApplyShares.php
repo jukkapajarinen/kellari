@@ -2,22 +2,23 @@
 
 namespace App\Console\Commands;
 
-use App\Models\Share;
+use App\Nas\Share;
 use App\Services\ShareAccess;
-use App\Services\ShareConfigWriter;
+use App\Services\Shares;
 use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
 
 class ApplyShares extends Command
 {
     protected $signature = 'kellari:apply-shares';
 
-    protected $description = 'Regenerate the Samba, NFS and DLNA share files from the database, reload the daemons and set the permissions of the shared folders';
+    protected $description = 'Rewrite the Samba, NFS and DLNA files with Kellari\'s shares, reload the services and set the permissions of the shared folders';
 
-    public function handle(ShareConfigWriter $writer, ShareAccess $access): int
+    public function handle(Shares $shares, ShareAccess $access): int
     {
         $problems = array_values(array_filter([
-            ...Share::orderBy('name')->get()->map(fn (Share $share) => $access->grant($share)),
-            ...$writer->apply(force: true),
+            ...$shares->managed()->map(fn (Share $share) => $access->grant($share)),
+            ...$shares->change(fn (Collection $managed) => $managed, force: true),
         ]));
 
         foreach ($problems as $problem) {

@@ -21,7 +21,6 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/storage', [StorageController::class, 'list'])->name('storage.list');
     Route::post('/storage/refresh', [StorageController::class, 'refresh'])->name('storage.refresh');
-    Route::delete('/storage/disks/{disk}', [StorageController::class, 'forget'])->name('storage.disks.forget');
 
     Route::get('/shares', [ShareController::class, 'list'])->name('shares.list');
     Route::post('/shares', [ShareController::class, 'store'])->name('shares.store');

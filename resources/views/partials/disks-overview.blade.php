@@ -8,7 +8,7 @@
             <a href="{{ route('storage.list') }}" class="link small">Details</a>
         </div>
         @foreach ($disks as $disk)
-            <div class="disk-row {{ $disk->present ? '' : 'gone' }}">
+            <div class="disk-row">
                 <x-icon name="disk" class="dim"/>
                 <div class="flex-1 min-w-0">
                     <div class="font-semibold" style="overflow-wrap:anywhere">{{ $disk->name }}</div>

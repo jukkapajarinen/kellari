@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\Share;
+use App\Nas\Share;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 
@@ -24,7 +24,7 @@ class ShareAccess
         }
 
         $result = Process::timeout(60)->run([
-            ...explode(' ', $command), $share->path, ...($share->dlna_enabled ? ['dlna'] : []),
+            ...explode(' ', $command), $share->path, ...($share->protocol === 'dlna' ? ['dlna'] : []),
         ]);
 
         clearstatcache();

@@ -8,14 +8,8 @@
         <span class="dim small num">{{ $lastUpdate->format('d.m.Y - H:i') }}</span>
     </div>
 
-    @if ($volumes->isEmpty() && $disks->isEmpty())
-        <div class="card card-head flex-wrap">
-            <p>No storage data yet</p>
-            <form method="POST" action="{{ route('storage.refresh') }}">
-                @csrf
-                <button type="submit" class="btn">Check now</button>
-            </form>
-        </div>
+    @if ($shares->isEmpty() && $disks->isEmpty() && $cameras->isEmpty() && $sensors->isEmpty())
+        <div class="card p-8 text-center dim">Nothing shown here</div>
     @endif
 
     <div class="flow">

@@ -2,9 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Share;
-use App\Models\Volume;
+use App\Nas\Share;
 use App\Services\FileBrowser;
+use App\Services\Shares;
+use App\Services\StorageInspector;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -19,7 +20,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 class FileController
 {
-    public function __construct(private FileBrowser $files)
+    public function __construct(private FileBrowser $files, private Shares $shares, private StorageInspector $storage)
     {
     }
 
@@ -54,7 +55,7 @@ class FileController
 
     private function shares()
     {
-        $shares = Share::orderBy('name')->get();
+        $shares = $this->shares->all();
         $mounted = $this->mounted($shares);
         $entries = $shares->mapWithKeys(fn (Share $share) => [
             $share->id => $mounted->contains($share) ? $this->files->list($share->path) : null,
@@ -151,7 +152,7 @@ class FileController
      */
     private function mounted(Collection $shares): Collection
     {
-        $volumes = Volume::all();
+        $volumes = $this->storage->volumes();
 
         return $shares->filter(fn (Share $share) => $share->findVolume($volumes)?->present ?? true);
     }

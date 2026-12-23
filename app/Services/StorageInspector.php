@@ -2,15 +2,16 @@
 
 namespace App\Services;
 
-use App\Models\Disk;
-use App\Models\Volume;
+use App\Nas\Disk;
+use App\Nas\Volume;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 
 /**
  * Reads the machine's drives (lsblk + smartctl) and mounted filesystems
- * (findmnt) and mirrors them into the disks and volumes tables, so pages read
- * the database instead of shelling out on every request.
+ * (findmnt). Nothing is stored, except SMART data for a few minutes.
  */
 class StorageInspector
 {
@@ -36,58 +37,96 @@ class StorageInspector
     private const NVME_DATA_UNIT = 512000;
 
     /**
-     * Run a full check: refresh every disk and volume.
+     * Reading SMART data is slow, so it is kept for this many seconds.
+     */
+    private const SMART_LIFETIME = 300;
+
+    /**
+     * @var Collection<int, Disk>|null
+     */
+    private ?Collection $disks = null;
+
+    /**
+     * @var Collection<int, Volume>|null
+     */
+    private ?Collection $volumes = null;
+
+    /**
+     * The drives connected right now.
+     *
+     * @return Collection<int, Disk>
+     */
+    public function disks(): Collection
+    {
+        return $this->disks ??= $this->readDisks();
+    }
+
+    /**
+     * The mounted filesystems, and after them those in /etc/fstab that should be mounted.
+     *
+     * @return Collection<int, Volume>
+     */
+    public function volumes(): Collection
+    {
+        return $this->volumes ??= $this->readVolumes();
+    }
+
+    /**
+     * Read the SMART data again instead of waiting until it is too old.
      */
     public function refresh(): void
     {
-        $now = now();
+        foreach ($this->disks() as $disk) {
+            Cache::forget($this->smartKey($disk->path, $disk->serial));
+        }
 
-        $this->refreshDisks($now);
-        $this->refreshVolumes($now);
+        $this->disks = $this->volumes = null;
+        $this->disks();
     }
 
-    private function refreshDisks($now): void
+    private function readDisks(): Collection
     {
-        $result = Process::run(['lsblk', '--json', '--bytes', '-o', 'NAME,PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,ROTA,FSTYPE,LABEL,PARTLABEL,MOUNTPOINTS']);
+        $columns = 'NAME,PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,ROTA,FSTYPE,LABEL,PARTLABEL,MOUNTPOINT';
+        $result = Process::run(['lsblk', '--json', '--bytes', '-o', $columns.'S']);
+
+        // lsblk before 2.37 (Debian 11) only knows the column with one mount point.
+        if (! $result->successful()) {
+            $result = Process::run(['lsblk', '--json', '--bytes', '-o', $columns]);
+        }
 
         if (! $result->successful()) {
-            Log::error('Storage check: lsblk failed: '.trim($result->errorOutput()));
+            Log::error('Storage: lsblk failed: '.trim($result->errorOutput()));
 
-            // Without a device list there's no telling which drives are gone,
-            // so leave the stored state alone rather than mark all missing.
-            return;
+            return collect();
         }
 
-        $devices = collect(json_decode($result->output(), true)['blockdevices'] ?? [])
+        return collect(json_decode($result->output(), true)['blockdevices'] ?? [])
             ->filter(fn (array $device) => ($device['type'] ?? null) === 'disk'
-                && ! preg_match(self::IGNORED_DEVICES, $device['name'] ?? ''));
+                && ! preg_match(self::IGNORED_DEVICES, $device['name'] ?? ''))
+            ->map(function (array $device) {
+                $serial = trim((string) ($device['serial'] ?? '')) ?: null;
 
-        $seen = [];
+                return new Disk(...[
+                    'path' => $device['path'],
+                    'model' => trim((string) ($device['model'] ?? '')) ?: null,
+                    'serial' => $serial,
+                    'size_bytes' => (float) ($device['size'] ?? 0),
+                    'transport' => $device['tran'] ?? null,
+                    'rotational' => (bool) ($device['rota'] ?? false),
+                    'partitions' => $this->partitions($device),
+                ], ...Cache::remember(
+                    $this->smartKey($device['path'], $serial),
+                    self::SMART_LIFETIME,
+                    fn () => $this->readSmart($device['path']),
+                ));
+            })
+            ->sortBy('path')
+            ->values();
+    }
 
-        foreach ($devices as $device) {
-            $serial = trim((string) ($device['serial'] ?? '')) ?: null;
-            $model = trim((string) ($device['model'] ?? '')) ?: null;
-            $identifier = $serial ? "serial:{$serial}" : "path:{$device['path']}";
-
-            $disk = Disk::firstOrNew(['identifier' => $identifier]);
-            $disk->fill([
-                'name' => $model ? "{$device['name']} · {$model}" : $device['name'],
-                'path' => $device['path'],
-                'model' => $model,
-                'serial' => $serial,
-                'size_bytes' => (int) ($device['size'] ?? 0),
-                'transport' => $device['tran'] ?? null,
-                'rotational' => (bool) ($device['rota'] ?? false),
-                'partitions' => $this->partitions($device),
-                'present' => true,
-                'checked_at' => $now,
-            ] + $this->readSmart($device['path']));
-            $disk->save();
-
-            $seen[] = $disk->id;
-        }
-
-        Disk::whereNotIn('id', $seen)->update(['present' => false]);
+    private function smartKey(string $path, ?string $serial): string
+    {
+        return 'smart:'.md5("{$path}:{$serial}");
     }
 
     /**
@@ -111,10 +150,10 @@ class StorageInspector
                 'depth' => $depth++,
                 'name' => $device['name'],
                 'type' => $device['type'] ?? 'part',
-                'size_bytes' => (int) ($device['size'] ?? 0),
+                'size_bytes' => (float) ($device['size'] ?? 0),
                 'fstype' => $device['fstype'] ?? null,
                 'label' => ($device['label'] ?? null) ?: ($device['partlabel'] ?? null),
-                'mounts' => array_values(array_filter($device['mountpoints'] ?? [])),
+                'mounts' => array_values(array_filter($device['mountpoints'] ?? [$device['mountpoint'] ?? null])),
                 'encryption' => $encrypted ? ($unlocked ? 'unlocked' : 'locked') : null,
             ];
         }
@@ -148,7 +187,7 @@ class StorageInspector
         $data = json_decode($result->output(), true);
 
         if (! is_array($data) || ! ($data['smart_support']['available'] ?? isset($data['smart_status']))) {
-            Log::info("Storage check: no SMART data for {$path}: ".trim($result->errorOutput() ?: ($data['smartctl']['messages'][0]['string'] ?? 'unsupported')));
+            Log::info("Storage: no SMART data for {$path}: ".trim($result->errorOutput() ?: ($data['smartctl']['messages'][0]['string'] ?? 'unsupported')));
 
             return $unavailable;
         }
@@ -256,37 +295,52 @@ class StorageInspector
         return (int) ($table[5]['raw']['value'] ?? 0) + (int) ($table[197]['raw']['value'] ?? 0);
     }
 
-    private function refreshVolumes($now): void
+    private function readVolumes(): Collection
     {
-        $result = Process::run([
-            'findmnt', '--json', '--list', '--bytes',
-            '-t', implode(',', config('kellari.filesystem_types')),
-            '-o', 'SOURCE,TARGET,FSTYPE,SIZE,USED,AVAIL',
-        ]);
+        $types = config('kellari.filesystem_types');
 
-        // findmnt exits 1 when nothing matches, which is a valid (empty) answer.
-        if (! $result->successful() && trim($result->output()) !== '') {
-            Log::error('Storage check: findmnt failed: '.trim($result->errorOutput()));
+        $mounted = collect($this->findmnt(['--bytes', '-t', implode(',', $types), '-o', 'SOURCE,TARGET,FSTYPE,SIZE,USED,AVAIL']))
+            ->map(fn (array $filesystem) => new Volume(
+                mount_point: $filesystem['target'],
+                source: $filesystem['source'],
+                fstype: $filesystem['fstype'],
+                size_bytes: (float) ($filesystem['size'] ?? 0),
+                used_bytes: (float) ($filesystem['used'] ?? 0),
+                available_bytes: (float) ($filesystem['avail'] ?? 0),
+            ))
+            // Of filesystems mounted over each other, only the last is visible.
+            ->keyBy('mount_point')
+            ->sortKeys();
 
-            return;
+        $missing = collect($this->findmnt(['--fstab', '-o', 'SOURCE,TARGET,FSTYPE,OPTIONS']))
+            ->filter(fn (array $filesystem) => str_starts_with($filesystem['target'] ?? '', '/')
+                && ! $mounted->has($filesystem['target'])
+                && array_intersect(explode(',', $filesystem['fstype'] ?? ''), [...$types, 'auto'])
+                // These are not mounted at startup, so being unmounted is normal.
+                && ! array_intersect(explode(',', $filesystem['options'] ?? ''), ['noauto', 'x-systemd.automount']))
+            ->map(fn (array $filesystem) => new Volume(
+                mount_point: $filesystem['target'],
+                source: $filesystem['source'],
+                fstype: $filesystem['fstype'],
+                present: false,
+            ));
+
+        return $mounted->values()->concat($missing->values());
+    }
+
+    /**
+     * @param  array<int, string>  $arguments
+     * @return array<int, array<string, mixed>>
+     */
+    private function findmnt(array $arguments): array
+    {
+        $result = Process::run(['findmnt', '--json', '--list', ...$arguments]);
+
+        // findmnt exits 1 without a message when nothing matches.
+        if (! $result->successful() && trim($result->errorOutput()) !== '') {
+            Log::error('Storage: findmnt failed: '.trim($result->errorOutput()));
         }
 
-        $seen = [];
-
-        foreach (json_decode($result->output() ?: '{}', true)['filesystems'] ?? [] as $filesystem) {
-            $volume = Volume::updateOrCreate(['mount_point' => $filesystem['target']], [
-                'source' => $filesystem['source'],
-                'fstype' => $filesystem['fstype'],
-                'size_bytes' => (int) ($filesystem['size'] ?? 0),
-                'used_bytes' => (int) ($filesystem['used'] ?? 0),
-                'available_bytes' => (int) ($filesystem['avail'] ?? 0),
-                'present' => true,
-                'checked_at' => $now,
-            ]);
-
-            $seen[] = $volume->id;
-        }
-
-        Volume::whereNotIn('id', $seen)->update(['present' => false]);
+        return json_decode($result->output(), true)['filesystems'] ?? [];
     }
 }

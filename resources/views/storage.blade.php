@@ -9,14 +9,13 @@
         <h1>Storage</h1>
         <form method="POST" action="{{ route('storage.refresh') }}">
             @csrf
-            <span class="dim small num mr-3">{{ $lastCheck ? \Illuminate\Support\Carbon::parse($lastCheck)->format('d.m.Y - H:i:s') : 'Not checked yet' }}</span>
-            <button type="submit" class="btn">{{ __('Check Now') }}</button>
+            <button type="submit" class="btn" title="Read the SMART data again">{{ __('Check Now') }}</button>
         </form>
     </div>
 
     @include('partials.flash')
 
-    @if ($disks->where('present', true)->isNotEmpty() && $disks->where('smart_available', true)->isEmpty())
+    @if ($disks->isNotEmpty() && $disks->where('smart_available', true)->isEmpty())
         <div class="note tone-warn">
             <x-icon name="warning"/>
             <div>
@@ -30,23 +29,14 @@
     @endif
 
     @forelse ($disks as $disk)
-        <section class="card {{ $disk->present ? '' : 'gone' }}">
+        <section class="card">
             <div class="card-head flex-wrap">
                 <div class="flex items-center gap-3 min-w-0">
                     <x-icon name="disk" class="tone-ok"/>
                     <h2>{{ $disk->model ?? 'Unknown model' }}</h2>
                     <span class="dim mono">{{ $disk->path }}</span>
                 </div>
-                <div class="flex items-center gap-4">
-                    @unless ($disk->present)
-                        <form method="POST" action="{{ route('storage.disks.forget', $disk) }}" onsubmit="return confirm('Forget this disk? Do this only if it was removed on purpose.');">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit" class="link danger">Forget</button>
-                        </form>
-                    @endunless
-                    <x-disk-status :disk="$disk"/>
-                </div>
+                <x-disk-status :disk="$disk"/>
             </div>
             <ul class="card-body facts num">
                 <li>{{ Bytes::format($disk->size_bytes, 0) }}</li>
