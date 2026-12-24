@@ -3,7 +3,11 @@
 # everything added later. Install as /usr/local/sbin/kellari-grant, owned by
 # root; the web app runs it through sudo (see deploy/sudoers).
 #
-#   kellari-grant <folder> [dlna]     dlna: also let minidlna read it
+#   kellari-grant <folder> [dlna] [r:<user>|rw:<user> ...]
+#
+# dlna: also let minidlna read it. r: and rw: also let these users read, or read
+# and write it, for SFTP, where everyone uses the files as themselves. The user *
+# is everybody with an account for people on this machine.
 #
 # Permissions are added as ACLs: owners and existing permissions stay.
 # Exit codes: 1 refused or failed, 3 the filesystem has no ACLs.
@@ -36,9 +40,30 @@ done
 command -v setfacl >/dev/null || fail "setfacl is missing, install the acl package"
 
 acl="u:$user:rwX"
-if [ "${2:-}" = dlna ] && id minidlna >/dev/null 2>&1; then
-    acl="$acl,u:minidlna:rX"
-fi
+shift
+for who in "$@"; do
+    case "$who" in
+        'r:*'|'rw:*')
+            for name in $(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { print $1 }'); do
+                set -- "$@" "${who%%:*}:$name"
+            done ;;
+    esac
+done
+for who in "$@"; do
+    case "$who" in
+        'r:*'|'rw:*') continue ;;
+        dlna) ! id minidlna >/dev/null 2>&1 || acl="$acl,u:minidlna:rX"; continue ;;
+        r:*) rights=rX ;;
+        rw:*) rights=rwX ;;
+        *) fail "$who is not understood" ;;
+    esac
+
+    # Accounts of people only.
+    name=${who#*:}
+    case "$name" in ''|-*|*[!A-Za-z0-9_.-]*) fail "$name is not a user" ;; esac
+    uid=$(id -u -- "$name" 2>/dev/null) && [ "$uid" -ge 1000 ] || fail "$name is not a user"
+    [ "$name" = "$user" ] || acl="$acl,u:$name:$rights"
+done
 
 # "d:" entries are what new files and folders inherit; only folders have them.
 defaults=$(echo "$acl" | sed 's/u:/d:u:/g')

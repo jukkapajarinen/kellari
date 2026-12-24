@@ -3,10 +3,12 @@
 use App\Http\Controllers\CameraController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FileController;
+use App\Http\Controllers\LogController;
 use App\Http\Controllers\SensorController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\ShareController;
 use App\Http\Controllers\StorageController;
+use App\Http\Controllers\SystemController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard');
@@ -32,6 +34,11 @@ Route::middleware('auth')->group(function () {
     Route::get('/files/download', [FileController::class, 'download'])->name('files.download');
     Route::post('/files', [FileController::class, 'upload'])->name('files.upload');
     Route::delete('/files', [FileController::class, 'cancel'])->name('files.cancel');
+
+    Route::get('/system', [SystemController::class, 'show'])->name('system.show');
+    Route::post('/system/refresh', [SystemController::class, 'refresh'])->name('system.refresh');
+
+    Route::get('/logs', [LogController::class, 'list'])->name('logs.list');
 
     Route::post('/logout', [SessionController::class, 'destroy'])->name('logout');
 

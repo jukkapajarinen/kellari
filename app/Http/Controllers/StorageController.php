@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ActionLog;
 use App\Services\StorageInspector;
 
 class StorageController
@@ -24,6 +25,7 @@ class StorageController
     public function refresh()
     {
         $this->storage->refresh();
+        ActionLog::record('Checked the drives again');
 
         return redirect()->route('storage.list')->with('success', 'Storage checked.');
     }

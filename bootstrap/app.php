@@ -1,8 +1,10 @@
 <?php
 
 use App\Http\Middleware\EnsureModuleEnabled;
+use App\Http\Middleware\SecurityHeaders;
 use App\Jobs\CaptureCameras;
 use App\Jobs\ReadSensors;
+use App\Services\Updates;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -16,6 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->redirectGuestsTo(fn (Request $request) => $request->expectsJson() ? null : route('login'));
         $middleware->redirectUsersTo('/dashboard');
+        $middleware->append(SecurityHeaders::class);
         $middleware->alias(['module' => EnsureModuleEnabled::class]);
 
         $middleware->trimStrings(except: [
@@ -29,5 +32,6 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withSchedule(function (Schedule $schedule) {
         $schedule->job(new CaptureCameras())->everyMinute()->withoutOverlapping()->when(fn () => config('kellari.modules.cameras'));
         $schedule->job(new ReadSensors())->everyMinute()->withoutOverlapping()->when(fn () => config('kellari.modules.sensors'));
+        $schedule->call(fn () => app(Updates::class)->check())->name('updates')->everyMinute()->withoutOverlapping()->when(fn () => app(Updates::class)->outdated());
     })
     ->create();

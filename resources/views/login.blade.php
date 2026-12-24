@@ -7,7 +7,7 @@
         @csrf
 
         @foreach ($errors->all() as $message)
-            <div class="note tone-bad"><x-icon name="warning"/><div>{{ $message }}</div></div>
+            <div class="note tone-bad"><svg class="icon" aria-hidden="true"><use href="/icons.svg#warning"/></svg><div>{{ $message }}</div></div>
         @endforeach
 
         <div>

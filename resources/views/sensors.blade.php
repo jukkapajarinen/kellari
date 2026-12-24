@@ -5,8 +5,6 @@
 @section('content')
     <h1>Sensors</h1>
 
-    @include('partials.flash')
-
     <div class="card scroll">
         <table class="tbl">
             <thead>
@@ -41,7 +39,7 @@
                         <td>
                             <input type="text" name="mac" form="sensor-update-{{ $sensor->id }}" value="{{ $sensor->mac }}" class="input mono">
                         </td>
-                        <td class="num {{ !$sensor->latestData || $sensor->latestData->created_at->lt(now()->subMinutes(5)) ? 'tone-bad' : 'dim' }}">
+                        <td class="num whitespace-nowrap {{ $sensor->failing ? 'tone-bad' : 'dim' }}">
                             @php $log = $logEntries[$sensor->mac] ?? []; @endphp
                             <span class="border-b border-dotted cursor-help" title="{{ $log ? implode("\n", $log) : 'No log entries found for this MAC.' }}">
                                 {{ $sensor->latestData ? $sensor->latestData->created_at->format('d.m.Y - H:i:s') : 'Never' }}
@@ -49,7 +47,7 @@
                         </td>
                         <td class="r space-x-3 whitespace-nowrap">
                             <button type="submit" form="sensor-update-{{ $sensor->id }}" class="link">Save</button>
-                            <form method="POST" action="{{ route('sensors.destroy', $sensor) }}" class="inline" onsubmit="return confirm('Delete this sensor? This cannot be undone.');">
+                            <form method="POST" action="{{ route('sensors.destroy', $sensor) }}" class="inline" data-confirm="Delete this sensor? This cannot be undone.">
                                 @csrf
                                 @method('DELETE')
                                 <button type="submit" class="link danger">Delete</button>

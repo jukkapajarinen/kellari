@@ -9,10 +9,11 @@ www-data ALL=(root) NOPASSWD: /usr/sbin/smartctl --json=c --all /dev/sd[a-z], \
                               /usr/sbin/smartctl --json=c --all /dev/sd[a-z][a-z], \
                               /usr/sbin/smartctl --json=c --all /dev/nvme[0-9]n[0-9]
 
-# Make Samba, the NFS server and minidlna re-read the share files Kellari writes.
+# Make Samba, the NFS server, minidlna and Kellari's SFTP server re-read the share files Kellari writes.
 www-data ALL=(root) NOPASSWD: /usr/bin/smbcontrol smbd reload-config, \
                               /usr/sbin/exportfs -ra, \
-                              /usr/bin/systemctl restart minidlna.service
+                              /usr/bin/systemctl restart minidlna.service, \
+                              /usr/bin/systemctl restart kellari-sftp.service
 
 # Give www-data access to the folders that are shared. The script only accepts
 # folders inside the storage roots listed in it.

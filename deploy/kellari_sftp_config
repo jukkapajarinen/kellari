@@ -1,0 +1,34 @@
+# /etc/ssh/kellari_sftp_config
+#
+# For Kellari's SFTP server only (see kellari-sftp). The normal SSH server has
+# its own configuration and doesn't read this. Which users are let in, and what
+# they see, comes from the SFTP shares made in Kellari.
+
+# Also set KELLARI_SFTP_PORT in .env when you change it.
+Port 2222
+
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostKey /etc/ssh/ssh_host_ecdsa_key
+HostKey /etc/ssh/ssh_host_rsa_key
+PidFile none
+
+UsePAM yes
+PasswordAuthentication yes
+ChallengeResponseAuthentication no
+PermitRootLogin no
+LoginGraceTime 30
+MaxAuthTries 3
+MaxStartups 5:50:20
+
+# Files only: no shell, no tunnels into the network. New files can be written by
+# the group and Kellari too, unless the SFTP program asks for something stricter.
+Subsystem sftp internal-sftp
+ForceCommand internal-sftp -u 0002
+ChrootDirectory /run/kellari-sftp/%u
+PermitTTY no
+PermitUserRC no
+PermitTunnel no
+AllowTcpForwarding no
+AllowStreamLocalForwarding no
+AllowAgentForwarding no
+X11Forwarding no

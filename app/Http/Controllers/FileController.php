@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Nas\Share;
+use App\Services\ActionLog;
 use App\Services\FileBrowser;
 use App\Services\Shares;
 use App\Services\StorageInspector;
+use App\Support\Bytes;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -42,7 +44,7 @@ class FileController
         $mounted = $this->mounted($shares)->isNotEmpty();
         $entries = $mounted ? $this->files->list($directory) : null;
 
-        return view('files.show', [
+        return view('folder', [
             'folder' => $directory,
             // The outermost one, so that every folder in the path can be opened.
             'share' => $shares->sortBy(fn (Share $share) => strlen(realpath($share->path)))->first(),
@@ -61,7 +63,7 @@ class FileController
             $share->id => $mounted->contains($share) ? $this->files->list($share->path) : null,
         ]);
 
-        return view('files.index', [
+        return view('files', [
             'shares' => $shares,
             'mounted' => $mounted,
             'totals' => $entries->map(fn (?array $list) => $list === null ? null : $this->files->totals($list)),
@@ -77,6 +79,11 @@ class FileController
         abort_if($path === null || ! is_file($path), 404);
         abort_if($this->mounted($this->files->sharesOf($path))->isEmpty(), 403, 'Drive not mounted');
         abort_unless(is_readable($path), 403, "Kellari can't read this file.");
+
+        // Players and download managers ask for a file in many parts.
+        if (! $request->isMethod('HEAD') && in_array($request->header('Range', 'bytes=0-'), ['', 'bytes=0-'], true)) {
+            ActionLog::record("Downloaded {$path}");
+        }
 
         // A large file on a fast network can use up PHP's time limit.
         set_time_limit(0);
@@ -104,6 +111,10 @@ class FileController
 
         $done = $this->files->storePiece($directory, $input['file'], $input['upload'], (int) $input['offset'], (int) $input['size'], $request);
 
+        if ($done) {
+            ActionLog::record("Uploaded {$directory}/{$input['file']} (".Bytes::format((int) $input['size']).')');
+        }
+
         return response()->json(['done' => $done]);
     }
 
@@ -113,6 +124,7 @@ class FileController
         $input = $request->validate(['upload' => ['required', 'string', 'regex:/^[0-9a-f]{32}$/D']]);
 
         $this->files->cancel($directory, $input['upload']);
+        ActionLog::record("Upload to {$directory} was cancelled or failed", failed: true);
 
         return response()->noContent();
     }

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Nas\Share;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -20,7 +21,7 @@ class Shares
      */
     private ?Collection $all = null;
 
-    public function __construct(private ShareConfigWriter $writer, private SystemShares $system)
+    public function __construct(private ShareConfigWriter $writer, private SystemShares $system, private ShareStatus $status)
     {
     }
 
@@ -38,7 +39,8 @@ class Shares
                 $managed = collect();
             }
 
-            $this->all = $this->sorted($managed->concat($this->system->read($managed)));
+            $this->all = $this->sorted($managed->concat($this->system->read($managed)))
+                ->each(fn (Share $share) => $share->problem = $this->status->problem($share));
         }
 
         return $this->all;
@@ -65,15 +67,18 @@ class Shares
     public function change(callable $change, bool $force = false): array
     {
         // Two changes at the same time would otherwise undo one another.
-        return Cache::lock('kellari-shares', 120)->block(10, function () use ($change, $force) {
-            $this->all = null;
-
-            try {
-                return $this->writer->apply($this->sorted($change($this->writer->read())), $force);
-            } finally {
-                $this->all = null;
-            }
-        });
+        try {
+            return Cache::lock('kellari-shares', 120)->block(10, function () use ($change, $force) {
+                try {
+                    return $this->writer->apply($this->sorted($change($this->writer->read())), $force);
+                } finally {
+                    $this->all = null;
+                    $this->status->refresh();
+                }
+            });
+        } catch (LockTimeoutException) {
+            throw new RuntimeException('Another change is still being saved. Try again in a moment.');
+        }
     }
 
     private function sorted(Collection $shares): Collection

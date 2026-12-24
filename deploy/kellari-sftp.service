@@ -1,0 +1,18 @@
+# /etc/systemd/system/kellari-sftp.service
+[Unit]
+Description=SFTP server for the shares made in Kellari
+After=network.target local-fs.target
+
+[Service]
+Type=notify
+# Stay off while no share uses SFTP.
+ExecCondition=/usr/bin/grep -q ^[^#] /opt/kellari/storage/app/nas/sftp-shares.conf
+ExecStart=/usr/local/sbin/kellari-sftp
+PrivateMounts=yes
+# Kellari restarts this when a share changes. Transfers that are going on finish.
+KillMode=process
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

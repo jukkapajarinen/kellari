@@ -24,7 +24,7 @@ class DashboardController
         $cameras = collect();
 
         if (config('kellari.modules.sensors')) {
-            $sensors = Sensor::with(['data' => function ($query) {
+            $sensors = Sensor::with(['latestData', 'data' => function ($query) {
                 $query->latest()->limit(self::HISTORY_SIZE);
             }])->orderBy('order')->get()->reject(fn ($sensor) => $sensor->data->isEmpty());
 

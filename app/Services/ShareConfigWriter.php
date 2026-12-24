@@ -10,8 +10,8 @@ use Illuminate\Support\Facades\Process;
 use RuntimeException;
 
 /**
- * Writes Kellari's shares into a Samba include file, an NFS exports file and a
- * minidlna configuration where config('kellari') says, asks the services to
+ * Writes Kellari's shares into a Samba include file, an NFS exports file, a
+ * minidlna configuration and a list for deploy/kellari-sftp where config('kellari') says, asks the services to
  * reload, and reads the shares back from those files.
  *
  * Every value that reaches these files has already been restricted by the
@@ -72,23 +72,24 @@ class ShareConfigWriter
      */
     public function apply(Collection $shares, bool $force = false): array
     {
-        $contents = ['samba' => $this->renderSamba($shares), 'nfs' => $this->renderNfs($shares), 'dlna' => $this->renderDlna($shares)];
+        $contents = ['samba' => $this->renderSamba($shares), 'nfs' => $this->renderNfs($shares), 'dlna' => $this->renderDlna($shares), 'sftp' => $this->renderSftp($shares)];
         $changed = [];
 
         foreach ($this->files() as $service => $path) {
             if (! is_file($path) || File::get($path) !== $contents[$service]) {
-                $this->write($path, $contents[$service]);
-                $changed[] = $service;
+                $changed[$service] = [$path, $contents[$service]];
             }
         }
 
+        $this->write($changed);
+
         $problems = [];
 
-        foreach ($force ? array_keys($contents) : $changed as $service) {
+        foreach (array_keys($force ? $contents : $changed) as $service) {
             $command = config("kellari.{$service}.reload_command");
 
             if ($command && ($problem = $this->reload($command))) {
-                $problems[] = ['samba' => 'Samba', 'nfs' => 'NFS', 'dlna' => 'DLNA'][$service]." reload failed: {$problem}";
+                $problems[] = ['samba' => 'Samba', 'nfs' => 'NFS', 'dlna' => 'DLNA', 'sftp' => 'SFTP'][$service]." reload failed: {$problem}";
             }
         }
 
@@ -108,6 +109,7 @@ class ShareConfigWriter
             'samba' => config('kellari.samba.config_path'),
             'nfs' => config('kellari.nfs.exports_path'),
             'dlna' => config('kellari.dlna.config_path'),
+            'sftp' => config('kellari.sftp.config_path'),
         ];
     }
 
@@ -135,6 +137,16 @@ class ShareConfigWriter
             // Who may connect is decided by "valid users" and "guest ok"; the files
             // are then used as the one user that has access to them (see ShareAccess).
             $lines[] = '   force user = '.config('kellari.user');
+
+            if ($account = posix_getpwnam(config('kellari.user'))) {
+                $lines[] = '   force group = '.posix_getgrgid($account['gid'])['name'];
+            }
+
+            // Otherwise the device that adds a file decides, and ACLs lose their write permission.
+            $lines[] = '   create mask = 0664';
+            $lines[] = '   force create mode = 0664';
+            $lines[] = '   directory mask = 0775';
+            $lines[] = '   force directory mode = 0775';
 
             if ($users = Share::splitList($share->smb_valid_users)) {
                 $lines[] = '   valid users = '.implode(' ', $users);
@@ -172,7 +184,8 @@ class ShareConfigWriter
     {
         $shares = $shares->where('protocol', 'dlna');
         $lines = $shares->map(fn (Share $share) => $this->note($share)."\n")
-            ->concat($shares->pluck('path')->unique()->map(fn (string $path) => "media_dir={$path}\n"));
+            ->concat($shares->unique('path')
+                ->map(fn (Share $share) => 'media_dir='.($share->dlna_media ? "{$share->dlna_media}," : '')."{$share->path}\n"));
 
         return self::HEADER."\n"
             .'friendly_name='.config('kellari.dlna.name')."\n"
@@ -183,19 +196,46 @@ class ShareConfigWriter
     }
 
     /**
-     * Write through a temporary file and rename, so a daemon reloading at the
-     * same moment never reads half a file.
+     * @param  Collection<int, Share>  $shares
      */
-    private function write(string $path, string $contents): void
+    public function renderSftp(Collection $shares): string
     {
-        try {
-            File::ensureDirectoryExists(dirname($path));
-            File::put("{$path}.tmp", $contents);
-            File::move("{$path}.tmp", $path);
-        } catch (\Throwable $e) {
-            Log::error("Share config: {$path}: {$e->getMessage()}");
+        $lines = $shares->where('protocol', 'sftp')->map(fn (Share $share) => $this->note($share)."\n".collect(Share::splitList($share->sftp_users) ?: ['*'])
+            ->map(fn (string $user) => implode("\t", [$user, $share->read_only ? 'ro' : 'rw', $share->name, $share->path])."\n")
+            ->implode(''));
 
-            throw new RuntimeException("{$path} can't be written.");
+        return self::HEADER."\n".$lines->implode('');
+    }
+
+    /**
+     * Write through temporary files and rename those, so a daemon reloading at
+     * the same moment never reads half a file. Nothing is renamed before all
+     * are written, so a full disk leaves the old shares as they were. fsync,
+     * because after a power cut the files could otherwise be empty, and they
+     * are the only place the shares are kept.
+     *
+     * @param  array<string, array{string, string}>  $files  path and contents
+     */
+    private function write(array $files): void
+    {
+        foreach ($files as [$path, $contents]) {
+            File::ensureDirectoryExists(dirname($path));
+            $file = @fopen("{$path}.tmp", 'wb');
+            $written = $file && @fwrite($file, $contents) === strlen($contents) && fflush($file) && fsync($file);
+
+            if (! $written) {
+                Log::error("Share config: {$path}.tmp can't be written.");
+
+                throw new RuntimeException("{$path} can't be written.");
+            }
+
+            fclose($file);
+        }
+
+        foreach ($files as [$path]) {
+            if (! @rename("{$path}.tmp", $path)) {
+                throw new RuntimeException("{$path} can't be replaced.");
+            }
         }
     }
 

@@ -19,8 +19,49 @@ class Disk
         };
     }
 
+    /**
+     * The status in words, and the CSS class for its colour.
+     */
+    public string $health {
+        get => ['ok' => 'Healthy', 'warning' => 'Warning', 'failing' => 'Failing', 'unknown' => 'No SMART'][$this->status];
+    }
+
+    public string $tone {
+        get => ['ok' => 'tone-ok', 'warning' => 'tone-warn', 'failing' => 'tone-bad', 'unknown' => 'dim'][$this->status];
+    }
+
     public string $name {
         get => $this->model ? basename($this->path)." · {$this->model}" : basename($this->path);
+    }
+
+    /**
+     * What the drive is used for, in words: "/data (RAID 5)", "Spare for /data".
+     * The keys are the mount points.
+     *
+     * @var array<string, string>
+     */
+    public array $uses {
+        get {
+            $uses = [];
+            $spare = false;
+
+            foreach ($this->partitions as $partition) {
+                // What is inside a partition follows it, one level deeper.
+                $spare = $partition['spare'] || ($spare && $partition['depth'] > 0);
+                $raid = preg_match('/^raid(\d+)$/', $partition['type'], $match) ? " (RAID {$match[1]})" : '';
+
+                foreach ($partition['mounts'] as $mount) {
+                    $name = ['/' => 'System', '[SWAP]' => 'Swap'][$mount] ?? $mount;
+                    $uses[$mount] = $spare ? "Spare for {$name}" : $name.$raid;
+                }
+
+                if ($partition['encryption'] === 'locked') {
+                    $uses[$partition['name']] = 'Encrypted, locked';
+                }
+            }
+
+            return $uses;
+        }
     }
 
     /**

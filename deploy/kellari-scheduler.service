@@ -1,6 +1,6 @@
 # /etc/systemd/system/kellari-scheduler.service
 [Unit]
-Description=Kellari scheduled jobs (sensors, cameras)
+Description=Kellari scheduled jobs (sensors, cameras, updates)
 
 [Service]
 Type=oneshot

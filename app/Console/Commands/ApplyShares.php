@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Nas\Share;
+use App\Services\ActionLog;
 use App\Services\ShareAccess;
 use App\Services\Shares;
 use Illuminate\Console\Command;
@@ -21,12 +22,14 @@ class ApplyShares extends Command
             ...$shares->change(fn (Collection $managed) => $managed, force: true),
         ]));
 
+        ActionLog::record('Re-applied the share configuration'.($problems ? ': not everything could be applied' : ''), failed: (bool) $problems);
+
         foreach ($problems as $problem) {
             $this->error($problem);
         }
 
         if (! $problems) {
-            $this->info('Wrote '.implode(', ', [config('kellari.samba.config_path'), config('kellari.nfs.exports_path'), config('kellari.dlna.config_path')]).'.');
+            $this->info('Wrote '.implode(', ', [config('kellari.samba.config_path'), config('kellari.nfs.exports_path'), config('kellari.dlna.config_path'), config('kellari.sftp.config_path')]).'.');
         }
 
         return $problems ? self::FAILURE : self::SUCCESS;

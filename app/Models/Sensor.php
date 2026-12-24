@@ -34,4 +34,12 @@ class Sensor extends Model
     public function latestData() {
         return $this->hasOne(SensorData::class)->latestOfMany();
     }
+
+    /**
+     * Whether there have been no readings lately.
+     */
+    public function getFailingAttribute(): bool
+    {
+        return ! $this->latestData?->created_at->gte(now()->subMinutes(config('kellari.failing_after')));
+    }
 }

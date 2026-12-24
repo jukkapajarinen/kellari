@@ -3,11 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\Sensor;
+use App\Services\ActionLog;
 use App\Services\ActivityLog;
 use Illuminate\Http\Request;
 
 class SensorController
 {
+    private const MAC = 'regex:/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/iD';
+
+    private const MESSAGES = ['mac.regex' => 'The MAC address must look like A4:C1:38:00:00:00.'];
+
     /**
      * Display the sensor list along with the add-sensor form.
      */
@@ -28,12 +33,14 @@ class SensorController
     {
         $request->validate([
             'name' => 'required|string|max:255',
-            'mac' => 'required|string|max:255|unique:sensors,mac',
-        ]);
+            'mac' => ['required', 'string', self::MAC, 'unique:sensors,mac'],
+        ], self::MESSAGES);
 
         $nextOrder = (int) Sensor::max('order') + 1;
 
-        Sensor::create($request->only('name', 'mac') + ['reachable' => false, 'order' => $nextOrder]);
+        $sensor = Sensor::create($request->only('name', 'mac') + ['reachable' => false, 'order' => $nextOrder]);
+
+        ActionLog::record("Added sensor {$sensor->name} ({$sensor->mac})");
 
         return redirect()->route('sensors.list')->with('success', 'Sensor added successfully.');
     }
@@ -45,10 +52,14 @@ class SensorController
     {
         $request->validate([
             'name' => 'required|string|max:255',
-            'mac' => 'required|string|max:255|unique:sensors,mac,' . $sensor->id,
-        ]);
+            'mac' => ['required', 'string', self::MAC, 'unique:sensors,mac,'.$sensor->id],
+        ], self::MESSAGES);
 
+        $old = $sensor->getAttributes();
         $sensor->update($request->only('name', 'mac'));
+
+        $changes = ActionLog::changes($old, $sensor->getAttributes(), ['name' => 'name', 'mac' => 'MAC']);
+        ActionLog::record($changes ? "Edited sensor {$old['name']} ({$changes})" : "Saved sensor {$old['name']} without changes");
 
         return redirect()->route('sensors.list')->with('success', 'Sensor updated successfully.');
     }
@@ -62,6 +73,7 @@ class SensorController
 
         if ($previous) {
             $this->swapOrder($sensor, $previous);
+            ActionLog::record("Moved sensor {$sensor->name} up");
         }
 
         return redirect()->route('sensors.list');
@@ -76,6 +88,7 @@ class SensorController
 
         if ($next) {
             $this->swapOrder($sensor, $next);
+            ActionLog::record("Moved sensor {$sensor->name} down");
         }
 
         return redirect()->route('sensors.list');
@@ -98,6 +111,7 @@ class SensorController
     public function destroy(Sensor $sensor)
     {
         $sensor->delete();
+        ActionLog::record("Removed sensor {$sensor->name} ({$sensor->mac})");
 
         return redirect()->route('sensors.list')->with('success', 'Sensor removed successfully.');
     }

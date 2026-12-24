@@ -43,21 +43,24 @@
     @endif
 
     @if ($entries === null)
-        <div class="note tone-bad"><x-icon name="warning"/><div>{{ $mounted ? "No permission to open this folder" : $uploadProblem }}</div></div>
+        <div class="note tone-bad"><svg class="icon" aria-hidden="true"><use href="/icons.svg#warning"/></svg><div>{{ $mounted ? "No permission to open this folder" : $uploadProblem }}</div></div>
     @else
         <div class="card scroll" id="dropZone">
-            <table class="tbl slim files">
+            <table class="tbl tall files">
                 <thead><tr><th>Name</th><th class="r">Size</th><th class="r">Modified</th></tr></thead>
                 <tbody>
+                    <tr class="row">
+                        <td colspan="3"><a href="{{ route('files.show', $crumbs ? ['folder' => dirname($folder)] : []) }}" class="file" title="Up"><svg class="icon tone-cool" aria-hidden="true"><use href="/icons.svg#share"/></svg><span>..</span></a></td>
+                    </tr>
                     @forelse ($entries as $entry)
                         <tr class="row">
                             <td>
                                 @if ($entry['directory'])
-                                    <a href="{{ route('files.show', ['folder' => $entry['path']]) }}" class="file"><x-icon name="share" class="tone-cool"/><span>{{ $entry['name'] }}</span></a>
+                                    <a href="{{ route('files.show', ['folder' => $entry['path']]) }}" class="file"><svg class="icon tone-cool" aria-hidden="true"><use href="/icons.svg#share"/></svg><span>{{ $entry['name'] }}</span></a>
                                 @elseif (! $entry['file'])
-                                    <span class="file"><x-icon name="file" class="dim"/><span class="dim">{{ $entry['name'] }}</span></span>
+                                    <span class="file"><svg class="icon dim" aria-hidden="true"><use href="/icons.svg#file"/></svg><span class="dim">{{ $entry['name'] }}</span></span>
                                 @else
-                                    <a href="{{ route('files.download', ['file' => $entry['path']]) }}" class="file" title="Download"><x-icon name="file" class="dim"/><span>{{ $entry['name'] }}</span></a>
+                                    <a href="{{ route('files.download', ['file' => $entry['path']]) }}" class="file" title="Download"><svg class="icon dim" aria-hidden="true"><use href="/icons.svg#file"/></svg><span>{{ $entry['name'] }}</span></a>
                                 @endif
                             </td>
                             <td class="r num dim whitespace-nowrap">{{ $entry['directory'] ? '' : Bytes::format($entry['size']) }}</td>
@@ -81,7 +84,7 @@
     @endif
 
     @if ($canUpload)
-        <script>
+        <script nonce="{{ $nonce }}">
             (() => {
                 const url = @json(route('files.upload'));
                 const folder = @json(rawurlencode($folder));

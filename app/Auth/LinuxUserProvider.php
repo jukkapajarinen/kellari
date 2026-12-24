@@ -27,7 +27,11 @@ class LinuxUserProvider implements UserProvider
 
     public function retrieveByCredentials(#[\SensitiveParameter] array $credentials): ?Authenticatable
     {
-        return $this->find($credentials['username'] ?? null);
+        $name = $credentials['username'] ?? null;
+
+        // Not looked up here. A name that doesn't exist goes through the same
+        // check, so how long it takes doesn't tell which names do.
+        return is_string($name) && preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.@-]*\$?$/D', $name) ? new LinuxUser($name) : null;
     }
 
     public function validateCredentials(Authenticatable $user, #[\SensitiveParameter] array $credentials): bool
@@ -89,7 +93,7 @@ class LinuxUserProvider implements UserProvider
     {
         $group = posix_getgrnam((string) config('kellari.login.group'));
 
-        return $group && (in_array($user->name, $group['members'], true)
+        return $group && $this->find($user->name) && (in_array($user->name, $group['members'], true)
             || (posix_getpwnam($user->name)['gid'] ?? null) === $group['gid']);
     }
 }

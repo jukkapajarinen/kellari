@@ -1,3 +1,6 @@
+# For shares that are open to guests, also put this in the [global] section:
+#   map to guest = Bad User
+#
 # Add as the LAST line of the [global] section's file, i.e. at the very end
 # of /etc/samba/smb.conf, so the shares Kellari generates are loaded:
 include = /opt/kellari/storage/app/nas/smb-shares.conf

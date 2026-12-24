@@ -4,7 +4,8 @@
 set -e
 
 if [ "$1 $2 $3" = "php artisan serve" ]; then
-    [ -f .env ] || cp .env.example .env
+    # .env.example has the safe settings of a real install.
+    [ -f .env ] || sed -e 's/^APP_ENV=.*/APP_ENV=local/' -e 's/^APP_DEBUG=.*/APP_DEBUG=true/' -e 's/^LOG_LEVEL=.*/LOG_LEVEL=debug/' -e 's/^APP_URL=.*/APP_URL=http:\/\/localhost/' .env.example > .env
     [ -f vendor/autoload.php ] || composer install --no-interaction
     grep -q '^APP_KEY=.' .env || php artisan key:generate
     php artisan migrate --force

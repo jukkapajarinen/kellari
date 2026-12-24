@@ -24,6 +24,10 @@ return [
         ],
     ],
 
+    // A failed login takes at least this many microseconds. More than PAM's own
+    // delay, so the time doesn't tell what was wrong.
+    'timebox_duration' => 3_000_000,
+
     'providers' => [
         'linux' => [
             'driver' => 'linux',

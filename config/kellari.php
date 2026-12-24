@@ -20,6 +20,12 @@ return [
         'cameras' => (bool) env('KELLARI_CAMERAS', false),
     ],
 
+    // A sensor or camera with nothing new for this many minutes is failing.
+    'failing_after' => (int) env('KELLARI_FAILING_AFTER', 15),
+
+    // What people did in Kellari, for the Logs page.
+    'action_log' => storage_path('logs/actions.log'),
+
     /*
     |--------------------------------------------------------------------------
     | Login
@@ -99,6 +105,14 @@ return [
         'reload_command' => env('KELLARI_DLNA_RELOAD', 'sudo -n /usr/bin/systemctl restart minidlna.service'),
         // The name TVs and players show.
         'name' => env('KELLARI_DLNA_NAME', env('APP_NAME', 'Kellari')),
+    ],
+
+    // Kellari's own SFTP server, see deploy/kellari-sftp.
+    'sftp' => [
+        'config_path' => env('KELLARI_SFTP_CONFIG', storage_path('app/nas/sftp-shares.conf')),
+        'reload_command' => env('KELLARI_SFTP_RELOAD', 'sudo -n /usr/bin/systemctl restart kellari-sftp.service'),
+        // Only shown; the server's is in /etc/ssh/kellari_sftp_config.
+        'port' => (int) env('KELLARI_SFTP_PORT', 2222),
     ],
 
 ];

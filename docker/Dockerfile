@@ -28,7 +28,7 @@ RUN sed 's/^www-data /kellari /' /tmp/sudoers > /etc/sudoers.d/kellari \
 
 COPY --chmod=0755 deploy/kellari-grant /usr/local/sbin/kellari-grant
 
-# There is no Samba, NFS or DLNA server in here, so reloading them does nothing.
+# There is no Samba, NFS, DLNA or SFTP server in here, so reloading them does nothing.
 COPY docker/reload-stub /usr/bin/smbcontrol
 COPY docker/reload-stub /usr/sbin/exportfs
 COPY docker/reload-stub /usr/bin/systemctl

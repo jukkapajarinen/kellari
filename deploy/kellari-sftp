@@ -1,0 +1,88 @@
+#!/bin/sh
+# Runs Kellari's own SFTP server. Install as /usr/local/sbin/kellari-sftp, owned
+# by root; kellari-sftp.service starts it (see README.md).
+#
+# It is an SSH server next to the normal one, on another port and for files
+# only, so nothing here can lock anybody out of SSH. Each user sees nothing but
+# the shares they may use: those are mounted into a folder of their own, which
+# exists only for this service.
+
+# The only places where shares may be. Keep the same as KELLARI_STORAGE_ROOTS in
+# .env. It is repeated here because this script runs as root and mustn't take
+# the web app's word for it.
+ROOTS="/srv /mnt /media"
+
+# Written by Kellari. Each line: user, "ro" or "rw", name, folder, with tabs
+# between. The user * is everybody with an account for people on this machine.
+LIST=/opt/kellari/storage/app/nas/sftp-shares.conf
+CONFIG=/etc/ssh/kellari_sftp_config
+JAIL=/run/kellari-sftp
+
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+umask 022
+
+skip() { echo "Share skipped: $1" >&2; }
+
+# The mounts must not show up in the rest of the system.
+if [ "$(readlink /proc/self/ns/mnt)" = "$(readlink /proc/1/ns/mnt)" ]; then
+    echo "Start this through kellari-sftp.service, it needs PrivateMounts=yes" >&2
+    exit 1
+fi
+
+# In memory, so everything is gone when the service stops and nothing ever has
+# to be deleted from a folder that has a share mounted in it.
+mkdir -p "$JAIL" /run/sshd
+mount -t tmpfs -o mode=0755,size=1m,nosuid,nodev,noexec kellari-sftp "$JAIL" || exit 1
+
+inside_roots() {
+    for root in $ROOTS; do
+        root=$(realpath -e -- "$root" 2>/dev/null) || continue
+        case "$1/" in "${root%/}"/*) return 0 ;; esac
+    done
+    return 1
+}
+
+users=
+
+# Mount one share for one user.
+add() {
+    user=$1 mode=$2 name=$3 folder=$4
+    case "$user" in ''|-*|*[!A-Za-z0-9_.-]*) skip "bad user name"; return ;; esac
+    case "$name" in ''|.*|*/*) skip "bad name"; return ;; esac
+
+    # Accounts of people only, never root or the system's own.
+    uid=$(id -u -- "$user" 2>/dev/null) && [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] || { skip "$name, no user $user"; return; }
+
+    # From here on the folder is ".", so nobody can swap it for a link to
+    # another place after it has been checked.
+    cd -P -- "$folder" 2>/dev/null || { skip "$name, folder can't be opened"; return; }
+    inside_roots "$(pwd -P)" || { skip "$name, not inside $ROOTS (see ROOTS in $0)"; return; }
+
+    target="$JAIL/$user/$name"
+    mkdir -p "$target"
+    [ "$mode" = rw ] && options=nosuid,nodev,noexec || options=nosuid,nodev,noexec,ro
+
+    if mount --bind . "$target" && [ "$(stat -c %d:%i .)" = "$(stat -c %d:%i "$target")" ] && mount -o "remount,bind,$options" "$target"; then
+        case " $users " in *" $user "*) ;; *) users="$users $user" ;; esac
+    else
+        umount "$target" 2>/dev/null
+        skip "$name, can't be mounted"
+    fi
+}
+
+tab=$(printf '\t')
+people=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { print $1 }')
+while IFS="$tab" read -r who mode name folder; do
+    case "$who" in
+        ''|\#*) ;;
+        '*') for person in $people; do add "$person" "$mode" "$name" "$folder"; done ;;
+        *) add "$who" "$mode" "$name" "$folder" ;;
+    esac
+done < "$LIST"
+cd /
+
+[ "$users" ] || { echo "No share can be used" >&2; exit 1; }
+
+exec /usr/sbin/sshd -D -e -f "$CONFIG" -o "AllowUsers${users}"

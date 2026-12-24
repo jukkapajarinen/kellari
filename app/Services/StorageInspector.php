@@ -6,6 +6,7 @@ use App\Nas\Disk;
 use App\Nas\Volume;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 
@@ -52,6 +53,11 @@ class StorageInspector
     private ?Collection $volumes = null;
 
     /**
+     * @var array<int, string>|null
+     */
+    private ?array $spares = null;
+
+    /**
      * The drives connected right now.
      *
      * @return Collection<int, Disk>
@@ -80,7 +86,7 @@ class StorageInspector
             Cache::forget($this->smartKey($disk->path, $disk->serial));
         }
 
-        $this->disks = $this->volumes = null;
+        $this->disks = $this->volumes = $this->spares = null;
         $this->disks();
     }
 
@@ -152,6 +158,7 @@ class StorageInspector
                 'type' => $device['type'] ?? 'part',
                 'size_bytes' => (float) ($device['size'] ?? 0),
                 'fstype' => $device['fstype'] ?? null,
+                'spare' => in_array($device['name'], $this->spares(), true),
                 'label' => ($device['label'] ?? null) ?: ($device['partlabel'] ?? null),
                 'mounts' => array_values(array_filter($device['mountpoints'] ?? [$device['mountpoint'] ?? null])),
                 'encryption' => $encrypted ? ($unlocked ? 'unlocked' : 'locked') : null,
@@ -163,6 +170,19 @@ class StorageInspector
         }
 
         return $rows;
+    }
+
+    /**
+     * Partitions that wait in a RAID until one of its drives fails, which
+     * lsblk doesn't tell apart from those in use.
+     *
+     * @return array<int, string>
+     */
+    private function spares(): array
+    {
+        return $this->spares ??= preg_match_all('/(\S+)\[\d+\]\(S\)/', File::exists('/proc/mdstat') ? File::get('/proc/mdstat') : '', $matches)
+            ? $matches[1]
+            : [];
     }
 
     /**

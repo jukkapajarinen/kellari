@@ -5,12 +5,14 @@ namespace App\Nas;
 use Illuminate\Support\Collection;
 
 /**
- * A directory shared over one of SMB, NFS or DLNA, as found in the
+ * A directory shared over one of SMB, NFS, DLNA or SFTP, as found in the
  * configuration of those services. See App\Services\Shares.
  */
 class Share
 {
-    public const PROTOCOLS = ['smb' => 'SMB', 'nfs' => 'NFS', 'dlna' => 'DLNA'];
+    public const MEDIA = ['V' => 'Videos', 'A' => 'Music', 'P' => 'Pictures'];
+
+    public const PROTOCOLS = ['smb' => 'SMB', 'nfs' => 'NFS', 'dlna' => 'DLNA', 'sftp' => 'SFTP'];
 
     /**
      * Identifies the share in links and forms.
@@ -29,12 +31,30 @@ class Share
     }
 
     /**
+     * Who can connect, for display.
+     */
+    public string $access {
+        get => match ($this->protocol) {
+            'smb' => $this->smb_guest ? 'Guests' : ($this->smb_valid_users ?: 'Any Samba user'),
+            'nfs' => (string) $this->nfs_clients,
+            'sftp' => $this->sftp_users ?: 'Any user',
+            'dlna' => 'Everyone'.($this->dlna_media ? ' ('.mb_strtolower(implode(', ', array_intersect_key(self::MEDIA, array_flip(str_split($this->dlna_media))))).')' : ''),
+        };
+    }
+
+    /**
      * The filesystem the folder is on, where a page needs it.
      */
     public ?Volume $volume = null;
 
     /**
+     * What keeps the share from working, see App\Services\ShareStatus.
+     */
+    public ?string $problem = null;
+
+    /**
      * @param  string  $protocol  key of PROTOCOLS
+     * @param  string|null  $dlna_media  keys of MEDIA that players see, null for all
      * @param  bool  $managed  made in Kellari; others are only shown, never changed
      */
     public function __construct(
@@ -46,8 +66,23 @@ class Share
         public readonly bool $smb_guest = false,
         public readonly ?string $smb_valid_users = null,
         public readonly ?string $nfs_clients = null,
+        public readonly ?string $dlna_media = null,
+        public readonly ?string $sftp_users = null,
         public readonly bool $managed = true,
     ) {
+    }
+
+    /**
+     * What to connect to from another device.
+     */
+    public function address(string $host): string
+    {
+        return match ($this->protocol) {
+            'smb' => "smb://{$host}/".rawurlencode($this->name),
+            'nfs' => "{$host}:{$this->path}",
+            'dlna' => 'DLNA: '.config('kellari.dlna.name'),
+            'sftp' => "sftp://{$host}:".config('kellari.sftp.port').'/'.rawurlencode($this->name),
+        };
     }
 
     /**
@@ -66,6 +101,8 @@ class Share
             'smb_guest' => $this->smb_guest,
             'smb_valid_users' => $this->smb_valid_users,
             'nfs_clients' => $this->nfs_clients,
+            'dlna_media' => $this->dlna_media,
+            'sftp_users' => $this->sftp_users,
         ];
     }
 

@@ -3,12 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Models\Camera;
+use App\Services\ActionLog;
 use App\Services\ActivityLog;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class CameraController
 {
+    /**
+     * Only camera streams: ffmpeg would also open files on this machine.
+     */
+    private const STREAM_URL = ['required', 'string', 'max:255', 'regex:~^rtsps?://[^\s\x00-\x1f]+$~iD'];
+
     /**
      * Display the camera list along with the add-camera form.
      */
@@ -31,14 +37,16 @@ class CameraController
     {
         $request->validate([
             'name' => 'required|string|max:255',
-            'stream_url' => 'required|string|max:255',
-            'max_width' => 'required|integer|min:1',
+            'stream_url' => self::STREAM_URL,
+            'max_width' => 'required|integer|min:1|max:7680',
             'quality' => 'required|integer|min:2|max:31',
-        ]);
+        ], ['stream_url.regex' => 'The stream URL must start with rtsp:// or rtsps://.']);
 
         $nextOrder = (int) Camera::max('order') + 1;
 
-        Camera::create($request->only('name', 'stream_url', 'max_width', 'quality') + ['order' => $nextOrder]);
+        $camera = Camera::create($request->only('name', 'stream_url', 'max_width', 'quality') + ['order' => $nextOrder]);
+
+        ActionLog::record("Added camera {$camera->name}");
 
         return redirect()->route('cameras.list')->with('success', 'Camera added successfully.');
     }
@@ -50,12 +58,20 @@ class CameraController
     {
         $request->validate([
             'name' => 'required|string|max:255',
-            'stream_url' => 'required|string|max:255',
-            'max_width' => 'required|integer|min:1',
+            'stream_url' => self::STREAM_URL,
+            'max_width' => 'required|integer|min:1|max:7680',
             'quality' => 'required|integer|min:2|max:31',
-        ]);
+        ], ['stream_url.regex' => 'The stream URL must start with rtsp:// or rtsps://.']);
 
+        $old = $camera->getAttributes();
         $camera->update($request->only('name', 'stream_url', 'max_width', 'quality'));
+
+        // The address can contain a password, so only that it changed.
+        $changes = implode(', ', array_filter([
+            ActionLog::changes($old, $camera->getAttributes(), ['name' => 'name', 'max_width' => 'width', 'quality' => 'quality']),
+            $camera->wasChanged('stream_url') ? 'stream address' : '',
+        ]));
+        ActionLog::record($changes ? "Edited camera {$old['name']} ({$changes})" : "Saved camera {$old['name']} without changes");
 
         return redirect()->route('cameras.list')->with('success', 'Camera updated successfully.');
     }
@@ -69,6 +85,7 @@ class CameraController
 
         if ($previous) {
             $this->swapOrder($camera, $previous);
+            ActionLog::record("Moved camera {$camera->name} up");
         }
 
         return redirect()->route('cameras.list');
@@ -83,6 +100,7 @@ class CameraController
 
         if ($next) {
             $this->swapOrder($camera, $next);
+            ActionLog::record("Moved camera {$camera->name} down");
         }
 
         return redirect()->route('cameras.list');
@@ -105,6 +123,7 @@ class CameraController
     public function destroy(Camera $camera)
     {
         $camera->delete();
+        ActionLog::record("Removed camera {$camera->name}");
 
         return redirect()->route('cameras.list')->with('success', 'Camera removed successfully.');
     }

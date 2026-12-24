@@ -37,4 +37,12 @@ class Version
     {
         return preg_match('/^PRETTY_NAME=(["\']?)(.+)\1$/m', (string) @file_get_contents($file), $match) ? $match[2] : PHP_OS_FAMILY;
     }
+
+    /**
+     * Both together with the name of the app, for below every page.
+     */
+    public static function label(): string
+    {
+        return implode(' · ', array_filter([trim(config('app.name').' '.self::commit()), self::os()]));
+    }
 }

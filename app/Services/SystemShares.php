@@ -16,6 +16,19 @@ use Illuminate\Support\Facades\Process;
 class SystemShares
 {
     /**
+     * Samba's shares with all their settings by lower-case name, and its
+     * global settings, from the last read().
+     *
+     * @var array<string, array<string, string>>
+     */
+    public private(set) array $samba = [];
+
+    /**
+     * @var array<string, string>
+     */
+    public private(set) array $sambaGlobals = [];
+
+    /**
      * @param  Collection<int, Share>  $managed  Kellari's own, which Samba lists as well
      * @return Collection<int, Share>
      */
@@ -64,11 +77,12 @@ class SystemShares
             }
         }
 
-        $defaults = $sections['global'] ?? [];
+        $this->sambaGlobals = $sections['global'] ?? [];
         unset($sections['global']);
+        $sections = array_map(fn (array $options) => $options + $this->sambaGlobals, $sections);
+        $this->samba = array_change_key_case($sections);
 
         return collect($sections)
-            ->map(fn (array $options) => $options + $defaults)
             ->filter(fn (array $options) => ($options['path'] ?? '') !== '' && ($options['available'] ?? 'Yes') === 'Yes')
             ->map(fn (array $options, string $name) => new Share(
                 name: $name,
@@ -81,6 +95,17 @@ class SystemShares
                 managed: false,
             ))
             ->values();
+    }
+
+    /**
+     * Whether smb.conf, or a file it includes, includes the one Kellari writes.
+     */
+    public function loadsSambaFile(string $file = '/etc/samba/smb.conf', int $depth = 0): bool
+    {
+        preg_match_all('/^[ \t]*include[ \t]*=[ \t]*(.+?)[ \t]*$/mi', $this->contents($file), $matches);
+
+        return collect($matches[1])->contains(fn (string $path) => $path === config('kellari.samba.config_path')
+            || ($depth < 3 && $this->loadsSambaFile($path, $depth + 1)));
     }
 
     /**
@@ -125,13 +150,14 @@ class SystemShares
         }
 
         // The kinds of media can come before the folder: "media_dir=PV,/srv/photos".
-        preg_match_all('~^[ \t]*media_dir[ \t]*=[ \t]*(?:[APV]+,)?(/.*?)[ \t]*$~m', $this->contents('/etc/minidlna.conf'), $matches);
+        preg_match_all('~^[ \t]*media_dir[ \t]*=[ \t]*(?:([APV]+),)?(/.*?)[ \t]*$~m', $this->contents('/etc/minidlna.conf'), $matches, PREG_SET_ORDER);
 
-        return collect($matches[1])->map(fn (string $path) => new Share(
-            name: basename($path) ?: '/',
-            path: $path,
+        return collect($matches)->map(fn (array $match) => new Share(
+            name: basename($match[2]) ?: '/',
+            path: $match[2],
             protocol: 'dlna',
             read_only: true,
+            dlna_media: $match[1] ?: null,
             managed: false,
         ));
     }

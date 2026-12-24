@@ -5,8 +5,6 @@
 @section('content')
     <h1>Cameras</h1>
 
-    @include('partials.flash')
-
     <div class="card scroll">
         <table class="tbl">
             <thead>
@@ -43,7 +41,7 @@
                         <td>
                             <div class="relative">
                                 <input type="password" name="stream_url" form="camera-update-{{ $camera->id }}" value="{{ $camera->stream_url }}" class="input pr-8 mono">
-                                <button type="button" tabindex="-1" title="Show/hide stream URL" onclick="const i=this.previousElementSibling; i.type = i.type === 'password' ? 'text' : 'password';" class="absolute right-2 top-1/2 transform -translate-y-1/2 dim">
+                                <button type="button" tabindex="-1" title="Show/hide stream URL" data-reveal class="absolute right-2 top-1/2 transform -translate-y-1/2 dim">
                                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0Z" />
@@ -57,15 +55,18 @@
                         <td>
                             <input type="number" name="quality" form="camera-update-{{ $camera->id }}" value="{{ $camera->quality }}" min="2" max="31" class="input w-20">
                         </td>
-                        <td class="num {{ !$camera->has_snapshot || $camera->snapshot_captured_at->lt(now()->subMinutes(5)) ? 'tone-bad' : 'dim' }}">
+                        <td class="num whitespace-nowrap {{ $camera->failing ? 'tone-bad' : 'dim' }}">
                             @php $log = $logEntries["camera {$camera->name}"] ?? []; @endphp
                             <span class="border-b border-dotted cursor-help" title="{{ $log ? implode("\n", $log) : 'No log entries found for this camera.' }}">
                                 {{ $camera->has_snapshot ? $camera->snapshot_captured_at->format('d.m.Y - H:i:s') : 'Never' }}
                             </span>
+                            @if ($camera->failing && $log && str_contains($log[0], $failed = "Failed to capture snapshot for camera {$camera->name}: "))
+                                <div class="small whitespace-normal">{{ Str::after($log[0], $failed) }}</div>
+                            @endif
                         </td>
                         <td class="r space-x-3 whitespace-nowrap">
                             <button type="submit" form="camera-update-{{ $camera->id }}" class="link">Save</button>
-                            <form method="POST" action="{{ route('cameras.destroy', $camera) }}" class="inline" onsubmit="return confirm('Delete this camera? This cannot be undone.');">
+                            <form method="POST" action="{{ route('cameras.destroy', $camera) }}" class="inline" data-confirm="Delete this camera? This cannot be undone.">
                                 @csrf
                                 @method('DELETE')
                                 <button type="submit" class="link danger">Delete</button>

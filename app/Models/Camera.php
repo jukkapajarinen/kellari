@@ -41,4 +41,12 @@ class Camera extends Model
     {
         return $this->snapshot !== null;
     }
+
+    /**
+     * Whether there have been no snapshots lately.
+     */
+    public function getFailingAttribute(): bool
+    {
+        return ! $this->snapshot_captured_at?->gte(now()->subMinutes(config('kellari.failing_after')));
+    }
 }
