@@ -13,6 +13,7 @@
                 ['storage.list', 'disk', 'Drives', null, $problems($storageProblemCount, 'with problems')],
                 ['shares.list', 'share', 'Shares', $shareCount, $problems($shareProblemCount, 'not working')],
                 ['files.show', 'file', 'Files', null, null],
+                ['trash.list', 'trash', 'Trash', null, null],
             ]],
             ['name' => 'Smart Home', 'icon' => 'home', 'links' => array_filter([
                 config('kellari.modules.sensors') ? ['sensors.list', 'sensor', 'Sensors', $sensorCount, $problems($sensorProblemCount, 'not answering')] : null,
@@ -128,6 +129,27 @@
             });
             document.addEventListener('change', (event) => {
                 if ('protocol' in event.target.dataset) event.target.form.querySelectorAll('[data-protocols]').forEach((el) => el.hidden = ! el.dataset.protocols.split(' ').includes(event.target.value));
+            });
+
+            // Fields that show only the rows of a table with all the typed words in their name.
+            document.querySelectorAll('[data-filter]').forEach((field) => {
+                const table = document.getElementById(field.dataset.filter);
+                if (! table) return;
+                const plain = (text) => text.normalize('NFC').toLowerCase();
+                const rows = [...table.tBodies[0].querySelectorAll('.row:not([data-always])')].map((row) => [row, plain(row.querySelector('.file').textContent)]);
+                const nothing = table.tBodies[0].insertRow();
+                nothing.innerHTML = '<td colspan="9" class="dim text-center">Nothing with this name</td>';
+                const filter = () => {
+                    const words = plain(field.value).split(/\s+/).filter(Boolean);
+                    let found = 0;
+                    rows.forEach(([row, name]) => found += ! (row.hidden = ! words.every((word) => name.includes(word))));
+                    nothing.hidden = found > 0 || ! words.length;
+                    // The totals are those of everything.
+                    if (table.tFoot) table.tFoot.hidden = words.length > 0;
+                };
+                field.addEventListener('input', filter);
+                // The browser fills the field in again when coming back to the page.
+                addEventListener('pageshow', filter);
             });
 
             // With a mouse, a group opens by pointing at it. Touch and keyboard click it.

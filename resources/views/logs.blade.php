@@ -21,21 +21,25 @@
                 @endforelse
             </tbody>
             <tfoot class="dim num">
-                <tr>
-                    <td colspan="2">{{ $total }} {{ Str::plural('action', $total) }}</td>
-                    <td colspan="2" class="r space-x-3 whitespace-nowrap">
-                        @if ($page > 1)
-                            <a href="{{ route('logs.list', ['page' => min($page - 1, $pages)]) }}" class="link">Newer</a>
-                        @endif
-                        @if ($pages > 1)
-                            <span>{{ $page }} / {{ $pages }}</span>
-                        @endif
-                        @if ($page < $pages)
-                            <a href="{{ route('logs.list', ['page' => $page + 1]) }}" class="link">Older</a>
-                        @endif
-                    </td>
-                </tr>
+                <tr><td colspan="4">{{ number_format($total) }} {{ Str::plural('action', $total) }}</td></tr>
             </tfoot>
         </table>
     </div>
+
+    @if ($pages > 1)
+        <nav class="pages num" aria-label="Pages">
+            @if ($page > 1)
+                <a href="{{ route('logs.list', ['page' => min($page - 1, $pages)]) }}" class="nav" rel="prev">Newer</a>
+            @endif
+            @foreach ($links as $i => $number)
+                @if ($i > 0 && $number - $links[$i - 1] > 1)
+                    <span class="dim">…</span>
+                @endif
+                <a href="{{ route('logs.list', ['page' => $number]) }}" class="nav {{ $number === $page ? 'on' : '' }}" @if ($number === $page) aria-current="page" @endif>{{ $number }}</a>
+            @endforeach
+            @if ($page < $pages)
+                <a href="{{ route('logs.list', ['page' => $page + 1]) }}" class="nav" rel="next">Older</a>
+            @endif
+        </nav>
+    @endif
 @endsection

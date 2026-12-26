@@ -54,6 +54,9 @@ return [
 
     'storage_roots' => $split(env('KELLARI_STORAGE_ROOTS', '/srv,/mnt,/media')),
 
+    // Files deleted in Kellari stay in the trash for this many days. 0 keeps them until somebody empties it.
+    'trash_days' => max(0, (int) env('KELLARI_TRASH_DAYS', 30)),
+
     /*
     |--------------------------------------------------------------------------
     | Storage inspection
@@ -66,6 +69,13 @@ return [
     */
 
     'filesystem_types' => $split(env('KELLARI_FILESYSTEM_TYPES', 'ext4,ext3,xfs,btrfs,zfs,f2fs,vfat,exfat,ntfs,ntfs3,fuseblk')),
+
+    // Days between the self-tests that Kellari starts on every drive, 0 for none. The short one takes
+    // some minutes, the long one reads the whole drive, which takes hours and makes it slower meanwhile.
+    'smart_tests' => [
+        'short' => max(0, (int) env('KELLARI_SMART_SHORT_DAYS', 7)),
+        'long' => max(0, (int) env('KELLARI_SMART_LONG_DAYS', 0)),
+    ],
 
     'smartctl' => explode(' ', env('KELLARI_SMARTCTL', 'sudo -n /usr/sbin/smartctl')),
 
@@ -88,6 +98,10 @@ return [
 
     // Gives that user access to a folder when it is shared, see deploy/kellari-grant.
     'grant_command' => env('KELLARI_GRANT', 'sudo -n /usr/local/sbin/kellari-grant'),
+
+    // Tells who is connected, see deploy/kellari-connections, and where that is kept.
+    'connections_command' => env('KELLARI_CONNECTIONS', 'sudo -n /usr/local/sbin/kellari-connections'),
+    'connections_log' => storage_path('logs/connections.json'),
 
     'samba' => [
         'config_path' => env('KELLARI_SAMBA_CONFIG', storage_path('app/nas/smb-shares.conf')),

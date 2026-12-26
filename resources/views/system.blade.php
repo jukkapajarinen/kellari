@@ -2,7 +2,9 @@
 
 @section('title', 'System')
 
+@use('App\Nas\Share')
 @use('App\Support\Bytes')
+@use('Illuminate\Support\Carbon')
 
 @section('content')
     <div class="flex flex-wrap items-center justify-between gap-4">
@@ -101,6 +103,46 @@
                     </tr>
                 @empty
                     <tr><td class="dim text-center">Services can't be read here</td></tr>
+                @endforelse
+            </tbody>
+        </table>
+    </section>
+
+    <section class="card scroll">
+        <div class="card-head">
+            <h2>Connections</h2>
+            @if ($connections)
+                <span class="dim small">{{ $connections->where('now', true)->count() }} now</span>
+            @endif
+        </div>
+        <table class="tbl">
+            @if ($connections?->isNotEmpty())
+                <thead><tr><th>User</th><th>Address</th><th>Over</th><th>Since</th><th class="r">Last seen</th></tr></thead>
+            @endif
+            <tbody>
+                @forelse ($connections?->take(20) ?? [] as $visit)
+                    @php $time = fn (int $at) => Carbon::createFromTimestamp($at, config('app.timezone'))->format('d.m.Y H:i'); @endphp
+                    <tr class="row">
+                        <td class="font-semibold">
+                            @if ($visit['user'] === '')
+                                <span class="dim font-normal" title="{{ Share::PROTOCOLS[$visit['protocol']] }} has no users">–</span>
+                            @else
+                                {{ $visit['user'] === 'nobody' ? 'Guest' : $visit['user'] }}
+                            @endif
+                        </td>
+                        <td>{{ $visit['address'] }}</td>
+                        <td>{{ Share::PROTOCOLS[$visit['protocol']] }}</td>
+                        <td class="num dim whitespace-nowrap">{{ $time($visit['from']) }}</td>
+                        <td class="r num dim whitespace-nowrap">
+                            @if ($visit['now'])
+                                <span class="pill tone-ok">Connected</span>
+                            @else
+                                {{ $time($visit['to']) }}
+                            @endif
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="5" class="dim text-center">{{ $connections === null ? "Connections can't be read. Install deploy/kellari-connections and deploy/sudoers, see README.md." : 'Nobody has connected yet' }}</td></tr>
                 @endforelse
             </tbody>
         </table>

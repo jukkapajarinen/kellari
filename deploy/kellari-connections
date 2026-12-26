@@ -1,0 +1,37 @@
+#!/bin/sh
+# Prints who is connected to the file servers of this machine. Install as
+# /usr/local/sbin/kellari-connections, owned by root; the web app runs it
+# through sudo (see deploy/sudoers). It takes no arguments and changes nothing.
+#
+# Each line: "now" or a time, protocol, user, address, with tabs between. The
+# lines with a time are logins to SFTP in the last hour, because those are
+# often too short to be seen. NFS and DLNA don't know users.
+
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+LC_ALL=C
+export PATH LC_ALL
+
+# "1234  jukka  users  laptop (ipv4:192.168.1.20:50312)  SMB3_11 ..."
+if command -v smbstatus >/dev/null; then
+    smbstatus -b 2>/dev/null | sed -nE 's/^[0-9]+ +([^ ]+) .*\(ipv[46]:(.+):[0-9]+\).*/now\tsmb\t\1\t\2/p'
+fi
+
+# Prints the other end of every connection to a port, and who holds it here.
+peers() { ss -Htnp state established "sport = :$1" 2>/dev/null | awk '{ sub(/:[0-9]+$/, "", $4); gsub(/^\[|\]$/, "", $4); sub(/^::ffff:/, "", $4); print $4, $5 }'; }
+
+port=$(sed -nE 's/^[Pp]ort +([0-9]+).*/\1/p' /etc/ssh/kellari_sftp_config 2>/dev/null | head -n 1)
+if [ "$port" ]; then
+    # One of the processes of a session is called "sshd: jukka@internal-sftp" or alike.
+    peers "$port" | while read -r address holders; do
+        for pid in $(echo "$holders" | grep -oE 'pid=[0-9]+' | cut -d= -f2); do
+            tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | sed -nE "s/^sshd[^:]*: ([A-Za-z0-9_.-]+)@.*/now\tsftp\t\1\t$address/p"
+        done
+    done
+
+    journalctl -q -u kellari-sftp.service --since -1hour -o short-unix 2>/dev/null \
+        | sed -nE 's/^([0-9]+)\.[0-9]+ [^ ]+ [^ ]+\[[0-9]+\]: Accepted [^ ]+ for ([A-Za-z0-9_.-]+) from ([^ ]+) port .*/\1\tsftp\t\2\t\3/p'
+fi
+
+peers 2049 | awk '{ print "now\tnfs\t\t" $1 }'
+peers 8200 | awk '{ print "now\tdlna\t\t" $1 }'
+exit 0

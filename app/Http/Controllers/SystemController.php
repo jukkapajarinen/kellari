@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\ActionLog;
+use App\Services\Connections;
 use App\Services\ShareStatus;
 use App\Services\SystemInfo;
 use App\Services\Updates;
@@ -12,7 +13,7 @@ class SystemController
     /**
      * Display the machine, its services and its users as they are now.
      */
-    public function show(SystemInfo $system, Updates $updates)
+    public function show(SystemInfo $system, Updates $updates, Connections $connections)
     {
         return view('system', [
             'facts' => $system->facts(),
@@ -22,6 +23,7 @@ class SystemController
             'arrays' => $system->arrays(),
             'services' => $system->services(),
             'users' => $system->users(),
+            'connections' => $connections->all(),
             'updates' => $updates->available(),
             'checking' => $updates->checking(),
         ]);

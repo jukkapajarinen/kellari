@@ -9,7 +9,7 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
- * Looks around in the shares and adds files to them.
+ * Looks around in the shares and changes the files in them.
  *
  * Nothing outside the shares can be reached. That is decided by where
  * something really is once links and ".." are resolved. Hidden files are left
@@ -25,7 +25,7 @@ class FileBrowser
 
     private const PART_MAX_AGE = 86400;
 
-    public function __construct(private Shares $shares)
+    public function __construct(private Shares $shares, private StorageInspector $storage)
     {
     }
 
@@ -66,6 +66,82 @@ class FileBrowser
     }
 
     /**
+     * Without its drive, a share's folder is an empty mount point on the
+     * system disk, where files must not end up.
+     *
+     * @param  Collection<int, Share>  $shares
+     * @return Collection<int, Share>
+     */
+    public function mounted(Collection $shares): Collection
+    {
+        $volumes = $this->storage->volumes();
+
+        return $shares->filter(fn (Share $share) => $share->findVolume($volumes)?->present ?? true);
+    }
+
+    /**
+     * Why nothing can be added, renamed or deleted in a resolved folder, or null if it can.
+     */
+    public function writeProblem(string $directory): ?string
+    {
+        $mounted = $this->mounted($this->sharesOf($directory));
+
+        return match (true) {
+            $mounted->isEmpty() => 'Drive not mounted',
+            ! $mounted->contains->accepts_uploads => 'Read-only share',
+            ! is_writable($directory) => 'No permission to write here',
+            default => null,
+        };
+    }
+
+    /**
+     * The path of something in a resolved folder. A link is the link itself
+     * and not where it leads, so that deleting one leaves the files alone.
+     */
+    public function item(string $directory, string $name): string
+    {
+        $path = rtrim($directory, '/')."/{$name}";
+        $this->failIf(preg_match('#^\.|^$|[/\x00]#', $name) === 1 || ! @lstat($path), 404, 'This file or folder no longer exists.');
+
+        return $path;
+    }
+
+    public function createFolder(string $directory, string $name): void
+    {
+        $path = rtrim($directory, '/')."/{$name}";
+
+        $this->failIf(file_exists($path) || is_link($path), 409, 'A file or folder with that name already exists.');
+        $this->failIf(! @mkdir($path), 500, 'The folder could not be made. The drive may be full.');
+    }
+
+    /**
+     * @param  string  $path  from item()
+     */
+    public function rename(string $path, string $name): void
+    {
+        $target = dirname($path)."/{$name}";
+
+        if ($target === $path) {
+            return;
+        }
+
+        $this->refuseShareFolder($path);
+        $this->failIf(file_exists($target) || is_link($target), 409, 'A file or folder with that name already exists.');
+        $this->failIf(! @rename($path, $target), 500, basename($path).' could not be renamed.');
+    }
+
+    /**
+     * A share stops working when its folder, or one that it is in, is no longer there.
+     */
+    public function refuseShareFolder(string $path): void
+    {
+        $share = $this->shares->all()->first(fn (Share $share) => str_starts_with("{$share->path}/", "{$path}/")
+            || str_starts_with(realpath($share->path).'/', "{$path}/"));
+
+        $this->failIf($share !== null, 409, basename($path)." is used by the share {$share?->name}. Delete or change the share first.");
+    }
+
+    /**
      * What is in a resolved folder, folders first. Null when it can't be read.
      *
      * @return array<int, array{name: string, path: string, directory: bool, size: int, modified: int, file: bool}>|null
@@ -98,7 +174,23 @@ class FileBrowser
             ];
         }
 
-        usort($entries, fn (array $a, array $b) => $b['directory'] <=> $a['directory'] ?: strnatcasecmp($a['name'], $b['name']));
+        return $this->sort($entries);
+    }
+
+    /**
+     * Folders come first and by name, because their size isn't known.
+     *
+     * @param  array<int, array<string, mixed>>  $entries
+     * @param  string  $by  name, size or modified
+     * @return array<int, array<string, mixed>>
+     */
+    public function sort(array $entries, string $by = 'name', string $order = 'asc'): array
+    {
+        $direction = $order === 'desc' ? -1 : 1;
+
+        usort($entries, fn (array $a, array $b) => $b['directory'] <=> $a['directory']
+            ?: ($by === 'name' || ($by === 'size' && $a['directory']) ? 0 : $direction * ($a[$by] <=> $b[$by]))
+            ?: ($by === 'name' ? $direction : 1) * strnatcasecmp($a['name'], $b['name']));
 
         return $entries;
     }

@@ -5,10 +5,19 @@
 @use('App\Support\Bytes')
 
 @section('content')
-    <h1>Files</h1>
+    <div class="flex flex-wrap items-center justify-between gap-4">
+        <h1>Files</h1>
+        <div class="flex flex-wrap items-center gap-3">
+            <label class="search">
+                <input type="search" data-filter="fileList" placeholder="Filter shares" aria-label="Filter shares" autocomplete="off">
+                <svg class="icon" aria-hidden="true"><use href="/icons.svg#search"/></svg>
+            </label>
+            <a href="{{ route('trash.list') }}" class="btn ghost">Trash @if ($trashCount)<span class="dim num">{{ $trashCount }}</span>@endif</a>
+        </div>
+    </div>
 
     <div class="card scroll">
-        <table class="tbl tall files">
+        <table class="tbl tall files" id="fileList">
             <thead><tr><th>Share</th><th class="r">Size</th><th>Contents</th><th>Folder</th></tr></thead>
             <tbody>
                 @forelse ($shares as $share)

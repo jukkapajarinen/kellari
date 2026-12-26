@@ -43,6 +43,11 @@ class StorageInspector
     private const SMART_LIFETIME = 300;
 
     /**
+     * Shorter while a drive tests itself, to show how far it is.
+     */
+    private const SMART_LIFETIME_TESTING = 30;
+
+    /**
      * @var Collection<int, Disk>|null
      */
     private ?Collection $disks = null;
@@ -83,11 +88,19 @@ class StorageInspector
     public function refresh(): void
     {
         foreach ($this->disks() as $disk) {
-            Cache::forget($this->smartKey($disk->path, $disk->serial));
+            $this->forget($disk);
         }
 
         $this->disks = $this->volumes = $this->spares = null;
         $this->disks();
+    }
+
+    /**
+     * Read the SMART data of one drive again next time.
+     */
+    public function forget(Disk $disk): void
+    {
+        Cache::forget($this->smartKey($disk->path, $disk->serial));
     }
 
     private function readDisks(): Collection
@@ -120,14 +133,25 @@ class StorageInspector
                     'transport' => $device['tran'] ?? null,
                     'rotational' => (bool) ($device['rota'] ?? false),
                     'partitions' => $this->partitions($device),
-                ], ...Cache::remember(
-                    $this->smartKey($device['path'], $serial),
-                    self::SMART_LIFETIME,
-                    fn () => $this->readSmart($device['path']),
-                ));
+                ], ...$this->smart($device['path'], $serial));
             })
             ->sortBy('path')
             ->values();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function smart(string $path, ?string $serial): array
+    {
+        $key = $this->smartKey($path, $serial);
+
+        if (($smart = Cache::get($key)) === null) {
+            $smart = $this->readSmart($path);
+            Cache::put($key, $smart, isset($smart['smart']['testing']) ? self::SMART_LIFETIME_TESTING : self::SMART_LIFETIME);
+        }
+
+        return $smart;
     }
 
     private function smartKey(string $path, ?string $serial): string
@@ -244,6 +268,9 @@ class StorageInspector
             'read_bytes' => $bytes('data_units_read'),
             'unsafe_shutdowns' => $nvme['unsafe_shutdowns'] ?? null,
             'self_test' => $this->lastSelfTest($data),
+            'can_test' => (bool) ($data['ata_smart_data']['capabilities']['self_tests_supported'] ?? isset($data['nvme_self_test_log'])),
+            'testing' => $this->testing($data),
+            'test_minutes' => $data['ata_smart_data']['self_test']['polling_minutes']['extended'] ?? null,
             'attributes' => array_map(fn (array $attribute) => [
                 'id' => $attribute['id'],
                 'name' => $attribute['name'],
@@ -298,6 +325,20 @@ class StorageInspector
     }
 
     /**
+     * How many percent of a self-test are done, null when none is going on.
+     */
+    private function testing(array $data): ?int
+    {
+        if (isset($data['ata_smart_data']['self_test']['status']['remaining_percent'])) {
+            return 100 - $data['ata_smart_data']['self_test']['status']['remaining_percent'];
+        }
+
+        return ($data['nvme_self_test_log']['current_self_test_operation']['value'] ?? 0) > 0
+            ? $data['nvme_self_test_log']['current_self_test_completion_percent'] ?? 0
+            : null;
+    }
+
+    /**
      * Reallocated plus pending sectors for ATA drives, media errors for NVMe.
      */
     private function badSectors(array $data): ?int
@@ -320,6 +361,9 @@ class StorageInspector
         $types = config('kellari.filesystem_types');
 
         $mounted = collect($this->findmnt(['--bytes', '-t', implode(',', $types), '-o', 'SOURCE,TARGET,FSTYPE,SIZE,USED,AVAIL']))
+            // Docker mounts single files like /etc/hosts, and in development the project itself.
+            ->reject(fn (array $filesystem) => is_file($filesystem['target'])
+                || ($filesystem['target'] === base_path() && file_exists('/.dockerenv')))
             ->map(fn (array $filesystem) => new Volume(
                 mount_point: $filesystem['target'],
                 source: $filesystem['source'],

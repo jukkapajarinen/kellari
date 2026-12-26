@@ -26,7 +26,7 @@ RUN sed 's/^www-data /kellari /' /tmp/sudoers > /etc/sudoers.d/kellari \
     && visudo -c \
     && rm /tmp/sudoers
 
-COPY --chmod=0755 deploy/kellari-grant /usr/local/sbin/kellari-grant
+COPY --chmod=0755 deploy/kellari-grant deploy/kellari-connections /usr/local/sbin/
 
 # There is no Samba, NFS, DLNA or SFTP server in here, so reloading them does nothing.
 COPY docker/reload-stub /usr/bin/smbcontrol
@@ -34,9 +34,6 @@ COPY docker/reload-stub /usr/sbin/exportfs
 COPY docker/reload-stub /usr/bin/systemctl
 COPY docker/entrypoint /usr/local/bin/entrypoint
 RUN chmod 0755 /usr/bin/smbcontrol /usr/sbin/exportfs /usr/bin/systemctl /usr/local/bin/entrypoint
-
-# Example folders to create shares in.
-RUN install -d -o kellari -g kellari /srv/media /srv/backup
 
 USER kellari
 ENTRYPOINT ["entrypoint"]

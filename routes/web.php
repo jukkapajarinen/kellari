@@ -9,6 +9,7 @@ use App\Http\Controllers\SessionController;
 use App\Http\Controllers\ShareController;
 use App\Http\Controllers\StorageController;
 use App\Http\Controllers\SystemController;
+use App\Http\Controllers\TrashController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard');
@@ -23,6 +24,7 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/storage', [StorageController::class, 'list'])->name('storage.list');
     Route::post('/storage/refresh', [StorageController::class, 'refresh'])->name('storage.refresh');
+    Route::post('/storage/test', [StorageController::class, 'test'])->name('storage.test');
 
     Route::get('/shares', [ShareController::class, 'list'])->name('shares.list');
     Route::post('/shares', [ShareController::class, 'store'])->name('shares.store');
@@ -34,6 +36,14 @@ Route::middleware('auth')->group(function () {
     Route::get('/files/download', [FileController::class, 'download'])->name('files.download');
     Route::post('/files', [FileController::class, 'upload'])->name('files.upload');
     Route::delete('/files', [FileController::class, 'cancel'])->name('files.cancel');
+    Route::post('/files/new-folder', [FileController::class, 'createFolder'])->name('files.create-folder');
+    Route::post('/files/rename', [FileController::class, 'rename'])->name('files.rename');
+    Route::post('/files/delete', [FileController::class, 'delete'])->name('files.delete');
+
+    Route::get('/trash', [TrashController::class, 'list'])->name('trash.list');
+    Route::post('/trash/restore', [TrashController::class, 'restore'])->name('trash.restore');
+    Route::delete('/trash/item', [TrashController::class, 'destroy'])->name('trash.destroy');
+    Route::delete('/trash', [TrashController::class, 'empty'])->name('trash.empty');
 
     Route::get('/system', [SystemController::class, 'show'])->name('system.show');
     Route::post('/system/refresh', [SystemController::class, 'refresh'])->name('system.refresh');

@@ -68,7 +68,7 @@
                 </div>
                 <div class="card-body share-body">
                     @if ($volume?->present)
-                        @php $tone = $volume->used_percent >= 90 ? 'tone-bad' : ($volume->used_percent >= 75 ? 'tone-warn' : ''); @endphp
+                        @php $tone = $volume->nearly_full ? 'tone-bad' : ($volume->used_percent >= 75 ? 'tone-warn' : ''); @endphp
                         <div class="num">
                             <div class="display text-2xl font-semibold {{ $tone }}">{{ number_format($volume->used_percent, 0) }}%</div>
                             <div class="small dim">{{ Bytes::format($volume->used_bytes) }} used</div>

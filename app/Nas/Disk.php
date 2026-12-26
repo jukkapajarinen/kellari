@@ -13,10 +13,25 @@ class Disk
     public string $status {
         get => match (true) {
             $this->health_passed === false => 'failing',
-            ($this->bad_sectors ?? 0) > 0 => 'warning',
+            ($this->bad_sectors ?? 0) > 0, $this->test_failed => 'warning',
             $this->health_passed === true => 'ok',
             default => 'unknown',
         };
+    }
+
+    public bool $test_failed {
+        get => ($this->smart['self_test']['passed'] ?? null) === false;
+    }
+
+    public bool $can_test {
+        get => $this->smart['can_test'] ?? false;
+    }
+
+    /**
+     * How many percent of a self-test are done, null when none is going on.
+     */
+    public ?int $testing {
+        get => $this->smart['testing'] ?? null;
     }
 
     /**

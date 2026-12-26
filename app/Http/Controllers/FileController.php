@@ -6,23 +6,25 @@ use App\Nas\Share;
 use App\Services\ActionLog;
 use App\Services\FileBrowser;
 use App\Services\Shares;
-use App\Services\StorageInspector;
+use App\Services\Trash;
 use App\Support\Bytes;
 use Closure;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
- * The file browser: look around in the shares, download and upload.
+ * The file browser: look around in the shares, download, upload,
+ * make folders, rename and delete.
  *
  * The paths are called "folder" and "file" because bootstrap/app.php keeps
  * those two from being trimmed: file names may start or end with a space.
  */
 class FileController
 {
-    public function __construct(private FileBrowser $files, private Shares $shares, private StorageInspector $storage)
+    public function __construct(private FileBrowser $files, private Shares $shares, private Trash $trash)
     {
     }
 
@@ -41,24 +43,26 @@ class FileController
         abort_if($directory === null || ! is_dir($directory), 404);
 
         $shares = $this->files->sharesOf($directory);
-        $mounted = $this->mounted($shares)->isNotEmpty();
+        $mounted = $this->files->mounted($shares)->isNotEmpty();
         $entries = $mounted ? $this->files->list($directory) : null;
+        $sort = $this->sorting($request);
 
         return view('folder', [
             'folder' => $directory,
             // The outermost one, so that every folder in the path can be opened.
             'share' => $shares->sortBy(fn (Share $share) => strlen(realpath($share->path)))->first(),
             'mounted' => $mounted,
-            'entries' => $entries,
+            'entries' => $entries !== null ? $this->files->sort($entries, ...$sort) : null,
+            'sort' => $sort,
             'total' => $entries !== null ? $this->files->totals($entries) : null,
-            'uploadProblem' => $this->uploadProblem($directory),
+            'writeProblem' => $this->files->writeProblem($directory),
         ]);
     }
 
     private function shares()
     {
         $shares = $this->shares->all();
-        $mounted = $this->mounted($shares);
+        $mounted = $this->files->mounted($shares);
         $entries = $shares->mapWithKeys(fn (Share $share) => [
             $share->id => $mounted->contains($share) ? $this->files->list($share->path) : null,
         ]);
@@ -66,10 +70,27 @@ class FileController
         return view('files', [
             'shares' => $shares,
             'mounted' => $mounted,
+            'trashCount' => $this->trash->count(),
             'totals' => $entries->map(fn (?array $list) => $list === null ? null : $this->files->totals($list)),
             // A folder that is shared more than once counts once.
             'total' => $this->files->totals($shares->unique('path')->flatMap(fn (Share $share) => $entries[$share->id] ?? [])->all()),
         ]);
+    }
+
+    /**
+     * The chosen order, which stays the same in other folders until logging out.
+     *
+     * @return array{string, string} what to sort by, asc or desc
+     */
+    private function sorting(Request $request): array
+    {
+        $sort = [$request->query('sort'), $request->query('order')];
+
+        if (in_array($sort[0], ['name', 'size', 'modified'], true) && in_array($sort[1], ['asc', 'desc'], true)) {
+            $request->session()->put('files-sort', $sort);
+        }
+
+        return $request->session()->get('files-sort', ['name', 'asc']);
     }
 
     public function download(Request $request)
@@ -77,7 +98,7 @@ class FileController
         $file = $this->path($request, 'file');
         $path = $this->files->resolve($file);
         abort_if($path === null || ! is_file($path), 404);
-        abort_if($this->mounted($this->files->sharesOf($path))->isEmpty(), 403, 'Drive not mounted');
+        abort_if($this->files->mounted($this->files->sharesOf($path))->isEmpty(), 403, 'Drive not mounted');
         abort_unless(is_readable($path), 403, "Kellari can't read this file.");
 
         // Players and download managers ask for a file in many parts.
@@ -100,7 +121,7 @@ class FileController
      */
     public function upload(Request $request)
     {
-        $directory = $this->uploadDirectory($request);
+        $directory = $this->writableDirectory($request);
 
         $input = $request->validate([
             'file' => ['required', 'string', $this->nameRule()],
@@ -120,7 +141,7 @@ class FileController
 
     public function cancel(Request $request)
     {
-        $directory = $this->uploadDirectory($request);
+        $directory = $this->writableDirectory($request);
         $input = $request->validate(['upload' => ['required', 'string', 'regex:/^[0-9a-f]{32}$/D']]);
 
         $this->files->cancel($directory, $input['upload']);
@@ -129,44 +150,79 @@ class FileController
         return response()->noContent();
     }
 
-    private function uploadDirectory(Request $request): string
+    public function createFolder(Request $request)
+    {
+        $directory = $this->writableDirectory($request);
+        $name = $this->newName($request);
+
+        return $this->change($directory, function () use ($directory, $name) {
+            $this->files->createFolder($directory, $name);
+            ActionLog::record("Made the folder {$directory}/{$name}");
+
+            return "Folder {$name} made.";
+        });
+    }
+
+    public function rename(Request $request)
+    {
+        $directory = $this->writableDirectory($request);
+        $name = $this->newName($request);
+
+        return $this->change($directory, function () use ($request, $directory, $name) {
+            $item = $this->files->item($directory, $this->path($request, 'file'));
+            $this->files->rename($item, $name);
+            ActionLog::record("Renamed {$item} to {$name}");
+
+            return basename($item)." is now called {$name}.";
+        });
+    }
+
+    /**
+     * Move a file or folder to the trash.
+     */
+    public function delete(Request $request)
+    {
+        $directory = $this->writableDirectory($request);
+
+        return $this->change($directory, function () use ($request, $directory) {
+            $item = $this->files->item($directory, $this->path($request, 'file'));
+            $this->trash->add($item);
+            ActionLog::record("Moved {$item} to the trash");
+
+            return basename($item).' moved to the trash.';
+        });
+    }
+
+    /**
+     * Back to the folder, with what the action says or why it failed.
+     *
+     * @param  callable(): string  $action
+     */
+    private function change(string $directory, callable $action): RedirectResponse
+    {
+        $redirect = redirect()->route('files.show', ['folder' => $directory]);
+
+        try {
+            return $redirect->with('success', mb_scrub($action()));
+        } catch (HttpException $e) {
+            return $redirect->withErrors(mb_scrub($e->getMessage()));
+        }
+    }
+
+    private function newName(Request $request): string
+    {
+        return $request->validate(['name' => ['required', 'string', $this->nameRule()]])['name'];
+    }
+
+    private function writableDirectory(Request $request): string
     {
         $directory = $this->files->resolve($this->path($request, 'folder'));
         abort_if($directory === null || ! is_dir($directory), 404, 'The folder no longer exists.');
 
-        $problem = $this->uploadProblem($directory);
+        $problem = $this->files->writeProblem($directory);
         abort_if($problem !== null, 403, $problem ?? '');
 
         return $directory;
-    }
-
-    /**
-     * Why files can't be uploaded to a resolved folder, or null if they can.
-     */
-    private function uploadProblem(string $directory): ?string
-    {
-        $shares = $this->files->sharesOf($directory);
-
-        return match (true) {
-            $this->mounted($shares)->isEmpty() => 'Drive not mounted',
-            ! $this->mounted($shares)->contains->accepts_uploads => 'Read-only share',
-            ! is_writable($directory) => 'No permission to write here',
-            default => null,
-        };
-    }
-
-    /**
-     * Without its drive, a share's folder is an empty mount point on the
-     * system disk, where uploads must not end up.
-     *
-     * @param  Collection<int, Share>  $shares
-     * @return Collection<int, Share>
-     */
-    private function mounted(Collection $shares): Collection
-    {
-        $volumes = $this->storage->volumes();
-
-        return $shares->filter(fn (Share $share) => $share->findVolume($volumes)?->present ?? true);
     }
 
     private function path(Request $request, string $key): string
@@ -181,7 +237,7 @@ class FileController
     {
         return function (string $attribute, mixed $value, Closure $fail) {
             if (! is_string($value) || strlen($value) > 255 || preg_match('#^\.|[/\x00-\x1f\x7f]#', $value)) {
-                $fail('Files with this name can\'t be uploaded: it is hidden, too long or has characters that are not allowed.');
+                $fail('This name can\'t be used: it is hidden, too long or has characters that are not allowed.');
             }
         };
     }

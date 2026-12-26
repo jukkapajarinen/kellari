@@ -5,9 +5,11 @@ namespace App\Providers;
 use App\Auth\LinuxUserProvider;
 use App\Models\Camera;
 use App\Models\Sensor;
+use App\Nas\Volume;
 use App\Services\Shares;
 use App\Services\ShareStatus;
 use App\Services\StorageInspector;
+use App\Services\SystemInfo;
 use App\Services\SystemShares;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\View;
@@ -34,7 +36,8 @@ class AppServiceProvider extends ServiceProvider
             $view->with('shareProblemCount', $shares->whereNotNull('problem')->count());
             $storage = app(StorageInspector::class);
             $view->with('storageProblemCount', $storage->disks()->whereIn('status', ['failing', 'warning'])->count()
-                + $storage->volumes()->where('present', false)->count());
+                + $storage->volumes()->filter(fn (Volume $volume) => ! $volume->present || $volume->nearly_full)->count()
+                + collect(app(SystemInfo::class)->arrays())->where('tone', 'bad')->count());
 
             $sensors = config('kellari.modules.sensors') ? Sensor::with('latestData')->get() : collect();
             $view->with('sensorCount', $sensors->count());

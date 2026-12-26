@@ -2,6 +2,7 @@
 
 @section('title', 'Storage')
 
+@use('App\Services\SelfTests')
 @use('App\Support\Bytes')
 
 @section('content')
@@ -9,7 +10,7 @@
         <h1>Storage</h1>
         <form method="POST" action="{{ route('storage.refresh') }}">
             @csrf
-            <button type="submit" class="btn" title="Read the SMART data again">{{ __('Check Now') }}</button>
+            <button type="submit" class="btn" title="Read the SMART data again and start a short self-test on every drive">{{ __('Check Now') }}</button>
         </form>
     </div>
 
@@ -33,19 +34,37 @@
         </div>
     @endif
 
+    @foreach ($disks->where('test_failed', true) as $disk)
+        <div class="note tone-bad">
+            <svg class="icon" aria-hidden="true"><use href="/icons.svg#warning"/></svg>
+            <div>{{ basename($disk->path) }} failed its last self-test: {{ $disk->smart['self_test']['status'] }}. Keep a backup somewhere else and plan a replacement.</div>
+        </div>
+    @endforeach
+
+    @foreach ($arrays as $array)
+        <div class="note tone-{{ $array['tone'] }}">
+            <svg class="icon" aria-hidden="true"><use href="/icons.svg#warning"/></svg>
+            <div>{{ trim("{$array['level']} {$array['name']}") }}: {{ $array['state'] }}. <a href="{{ route('system.show') }}" class="link">Details</a></div>
+        </div>
+    @endforeach
+
     <section class="card">
         <div class="card-head"><h2>Space</h2></div>
         @forelse ($volumes->sortByDesc('size_bytes') as $volume)
             @php $on = $disks->filter(fn ($disk) => isset($disk->uses[$volume->mount_point]) && ! str_starts_with($disk->uses[$volume->mount_point], 'Spare')); @endphp
             <div class="space" title="{{ $volume->source }}, {{ $volume->fstype }}">
                 <div class="where">
-                    <div class="font-semibold">{{ $volume->mount_point === '/' ? 'System' : $volume->mount_point }}</div>
+                    <div class="font-semibold">{{ $volume->mount_point === '/' ? 'System' : $volume->mount_point }}
+                        @if ($volume->nearly_full)
+                            <span class="mark" title="Nearly full">!</span>
+                        @endif
+                    </div>
                     @if ($on->isNotEmpty())
                         <div class="dim small">on {{ $on->map(fn ($disk) => basename($disk->path))->join(', ') }}</div>
                     @endif
                 </div>
                 @if ($volume->present)
-                    @php $tone = $volume->used_percent >= 90 ? 'tone-bad' : ($volume->used_percent >= 75 ? 'tone-warn' : 'tone-ok'); @endphp
+                    @php $tone = $volume->nearly_full ? 'tone-bad' : ($volume->used_percent >= 75 ? 'tone-warn' : 'tone-ok'); @endphp
                     <div class="bar {{ $tone }}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $volume->used_percent }}" aria-label="Used space on {{ $volume->mount_point }}">
                         <i style="width: {{ min(100, $volume->used_percent) }}%"></i>
                     </div>
@@ -85,7 +104,12 @@
                     <span data-label="Temp" class="{{ $disk->temperature >= 50 ? 'tone-bad' : '' }}">{{ $disk->temperature !== null ? number_format($disk->temperature, 0).' °C' : '–' }}</span>
                     <span data-label="Age" @if ($disk->power_on_hours !== null) title="{{ number_format($disk->power_on_hours) }} hours" @endif>{{ $disk->power_on_hours !== null ? number_format($disk->power_on_hours / 24 / 365, 1).' years' : '–' }}</span>
                     <span data-label="Bad sectors" class="{{ $disk->bad_sectors > 0 ? 'tone-bad font-semibold' : '' }}">{{ $disk->bad_sectors ?? '–' }}</span>
-                    <span class="health"><span class="pill {{ $disk->tone }}">{{ $disk->health }}</span></span>
+                    <span class="health">
+                        <span class="pill {{ $disk->tone }}">{{ $disk->health }}</span>
+                        @if ($disk->testing !== null)
+                            <span class="block dim small">Testing, {{ $disk->testing }}%</span>
+                        @endif
+                    </span>
                 </summary>
                 <div class="inside">
                     {{-- What is on $disk: partitions, and inside them unlocked encryption, LVM and RAID. --}}
@@ -146,6 +170,26 @@
                             'Firmware' => [$smart['firmware'] ?? null, false],
                         ], fn (array $fact) => $fact[0] !== null);
                     @endphp
+
+                    @if ($disk->can_test)
+                        <div class="card-foot flex flex-wrap items-center gap-3 small">
+                            <span class="dim">Self-test</span>
+                            @if ($disk->testing !== null)
+                                <span class="tone-cool">Going on, {{ $disk->testing }}% done</span>
+                            @else
+                                @foreach (SelfTests::KINDS as $kind => $name)
+                                    <form method="POST" action="{{ route('storage.test') }}">
+                                        @csrf
+                                        <input type="hidden" name="disk" value="{{ $disk->path }}">
+                                        <button type="submit" name="kind" value="{{ $kind }}" class="link" title="{{ $kind === 'short' ? 'Takes a few minutes' : 'Reads the whole drive, '.($smart['test_minutes'] ? 'takes about '.max(1, round($smart['test_minutes'] / 60)).' h' : 'can take hours') }}">{{ $name }}</button>
+                                    </form>
+                                @endforeach
+                            @endif
+                            @if ($test)
+                                <span class="{{ $disk->test_failed ? 'tone-bad' : 'dim' }}">Last: {{ $test['status'] }}</span>
+                            @endif
+                        </div>
+                    @endif
 
                     @if ($smart)
                         <details class="smart">

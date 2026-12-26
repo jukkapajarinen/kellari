@@ -9,6 +9,14 @@ www-data ALL=(root) NOPASSWD: /usr/sbin/smartctl --json=c --all /dev/sd[a-z], \
                               /usr/sbin/smartctl --json=c --all /dev/sd[a-z][a-z], \
                               /usr/sbin/smartctl --json=c --all /dev/nvme[0-9]n[0-9]
 
+# Have those drives test themselves. This changes nothing on them.
+www-data ALL=(root) NOPASSWD: /usr/sbin/smartctl --json=c --test=short /dev/sd[a-z], \
+                              /usr/sbin/smartctl --json=c --test=short /dev/sd[a-z][a-z], \
+                              /usr/sbin/smartctl --json=c --test=short /dev/nvme[0-9]n[0-9], \
+                              /usr/sbin/smartctl --json=c --test=long /dev/sd[a-z], \
+                              /usr/sbin/smartctl --json=c --test=long /dev/sd[a-z][a-z], \
+                              /usr/sbin/smartctl --json=c --test=long /dev/nvme[0-9]n[0-9]
+
 # Make Samba, the NFS server, minidlna and Kellari's SFTP server re-read the share files Kellari writes.
 www-data ALL=(root) NOPASSWD: /usr/bin/smbcontrol smbd reload-config, \
                               /usr/sbin/exportfs -ra, \
@@ -18,3 +26,6 @@ www-data ALL=(root) NOPASSWD: /usr/bin/smbcontrol smbd reload-config, \
 # Give www-data access to the folders that are shared. The script only accepts
 # folders inside the storage roots listed in it.
 www-data ALL=(root) NOPASSWD: /usr/local/sbin/kellari-grant
+
+# Who is connected to the file servers. Takes no arguments.
+www-data ALL=(root) NOPASSWD: /usr/local/sbin/kellari-connections ""

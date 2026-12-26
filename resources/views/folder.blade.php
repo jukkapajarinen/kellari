@@ -7,7 +7,7 @@
     $root = realpath($share->path);
     $inside = trim(substr($folder, strlen($root)), '/');
     $crumbs = $inside === '' ? [] : explode('/', $inside);
-    $canUpload = $uploadProblem === null;
+    $canWrite = $writeProblem === null;
 @endphp
 
 @section('title', $crumbs ? end($crumbs) : $share->name)
@@ -24,15 +24,29 @@
             @endif
             <span aria-current="page">{{ $crumbs ? end($crumbs) : $share->name }}</span>
         </h1>
-        @if ($canUpload)
-            <button type="button" class="btn" id="uploadButton">Upload Files</button>
-            <input type="file" id="uploadInput" multiple hidden>
-        @elseif ($mounted)
-            <span class="dim small">{{ $uploadProblem }}</span>
-        @endif
+        <div class="flex flex-wrap items-center gap-3">
+            @if ($mounted)
+                <label class="search">
+                    <input type="search" data-filter="fileList" placeholder="Filter this folder" aria-label="Filter this folder" autocomplete="off">
+                    <svg class="icon" aria-hidden="true"><use href="/icons.svg#search"/></svg>
+                </label>
+            @endif
+            @if ($canWrite)
+                <button type="button" class="btn ghost" id="newFolder" data-action="{{ route('files.create-folder', ['folder' => $folder]) }}">New Folder</button>
+                <button type="button" class="btn" id="uploadButton">Upload Files</button>
+                {{-- Sent by the script below, for the folder or for one of its rows. --}}
+                <form method="POST" id="changeForm" hidden>
+                    @csrf
+                    <input type="hidden" name="name">
+                </form>
+                <input type="file" id="uploadInput" multiple hidden>
+            @elseif ($mounted)
+                <span class="dim small">{{ $writeProblem }}</span>
+            @endif
+        </div>
     </div>
 
-    @if ($canUpload)
+    @if ($canWrite)
         <section class="card" id="uploads" hidden aria-live="polite">
             <div class="card-head">
                 <h2>Uploads</h2>
@@ -43,14 +57,25 @@
     @endif
 
     @if ($entries === null)
-        <div class="note tone-bad"><svg class="icon" aria-hidden="true"><use href="/icons.svg#warning"/></svg><div>{{ $mounted ? "No permission to open this folder" : $uploadProblem }}</div></div>
+        <div class="note tone-bad"><svg class="icon" aria-hidden="true"><use href="/icons.svg#warning"/></svg><div>{{ $mounted ? "No permission to open this folder" : $writeProblem }}</div></div>
     @else
         <div class="card scroll" id="dropZone">
-            <table class="tbl tall files">
-                <thead><tr><th>Name</th><th class="r">Size</th><th class="r">Modified</th></tr></thead>
+            <table class="tbl tall files" id="fileList">
+                <thead>
+                    <tr>
+                        @foreach (['name' => 'Name', 'size' => 'Size', 'modified' => 'Modified'] as $key => $label)
+                            <th class="{{ $key === 'name' ? '' : 'r' }}" @if ($sort[0] === $key) aria-sort="{{ $sort[1] === 'asc' ? 'ascending' : 'descending' }}" @endif>
+                                <a href="{{ route('files.show', ['folder' => $folder, 'sort' => $key, 'order' => $sort[0] === $key && $sort[1] === 'asc' ? 'desc' : 'asc']) }}" class="hover:underline">{{ $label }}{{ $sort[0] === $key ? ($sort[1] === 'asc' ? ' ↑' : ' ↓') : '' }}</a>
+                            </th>
+                        @endforeach
+                        @if ($canWrite)
+                            <th class="r">Actions</th>
+                        @endif
+                    </tr>
+                </thead>
                 <tbody>
-                    <tr class="row">
-                        <td colspan="3"><a href="{{ route('files.show', $crumbs ? ['folder' => dirname($folder)] : []) }}" class="file" title="Up"><svg class="icon tone-cool" aria-hidden="true"><use href="/icons.svg#share"/></svg><span>..</span></a></td>
+                    <tr class="row" data-always>
+                        <td colspan="{{ $canWrite ? 4 : 3 }}"><a href="{{ route('files.show', $crumbs ? ['folder' => dirname($folder)] : []) }}" class="file" title="Up"><svg class="icon tone-cool" aria-hidden="true"><use href="/icons.svg#share"/></svg><span>..</span></a></td>
                     </tr>
                     @forelse ($entries as $entry)
                         <tr class="row">
@@ -65,9 +90,16 @@
                             </td>
                             <td class="r num dim whitespace-nowrap">{{ $entry['directory'] ? '' : Bytes::format($entry['size']) }}</td>
                             <td class="r num dim whitespace-nowrap">{{ Carbon::createFromTimestamp($entry['modified'], config('app.timezone'))->format('d.m.Y H:i') }}</td>
+                            @if ($canWrite)
+                                @php $query = ['folder' => $folder, 'file' => $entry['name']]; @endphp
+                                <td class="r space-x-3 whitespace-nowrap actions" data-name="{{ $entry['name'] }}">
+                                    <button type="button" class="link" data-rename="{{ route('files.rename', $query) }}">Rename</button>
+                                    <button type="button" class="link danger" data-delete="{{ route('files.delete', $query) }}">Delete</button>
+                                </td>
+                            @endif
                         </tr>
                     @empty
-                        <tr><td colspan="3" class="dim text-center">{{ $canUpload ? 'Empty. Drop files here.' : 'Empty' }}</td></tr>
+                        <tr><td colspan="{{ $canWrite ? 4 : 3 }}" class="dim text-center">{{ $canWrite ? 'Empty. Drop files here.' : 'Empty' }}</td></tr>
                     @endforelse
                 </tbody>
                 @if ($total)
@@ -76,6 +108,9 @@
                             <td>{{ $total['counts'] }}</td>
                             <td class="r whitespace-nowrap" title="Without subfolders">{{ Bytes::format($total['size']) }}</td>
                             <td></td>
+                            @if ($canWrite)
+                                <td></td>
+                            @endif
                         </tr>
                     </tfoot>
                 @endif
@@ -83,7 +118,7 @@
         </div>
     @endif
 
-    @if ($canUpload)
+    @if ($canWrite)
         <script nonce="{{ $nonce }}">
             (() => {
                 const url = @json(route('files.upload'));
@@ -171,6 +206,28 @@
                     // Keep the messages on screen if something went wrong.
                     if (problems) reload.hidden = false; else location.reload();
                 }
+
+                const form = document.getElementById('changeForm');
+                const change = (action, name = '') => {
+                    form.action = action;
+                    form.elements.name.value = name;
+                    form.submit();
+                };
+                document.getElementById('newFolder').onclick = event => {
+                    const name = prompt('Name of the new folder')?.trim();
+                    if (name) change(event.target.dataset.action, name);
+                };
+                zone?.addEventListener('click', event => {
+                    const { rename, delete: remove } = event.target.dataset;
+                    if (!rename && !remove) return;
+                    const old = event.target.parentElement.dataset.name;
+                    if (remove) {
+                        if (confirm(`Move ${old} to the trash?`)) change(remove);
+                        return;
+                    }
+                    const name = prompt(`New name for ${old}`, old)?.trim();
+                    if (name && name !== old) change(rename, name);
+                });
 
                 button.onclick = () => input.click();
                 input.onchange = () => { add([...input.files]); input.value = ''; };

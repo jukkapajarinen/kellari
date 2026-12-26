@@ -112,6 +112,15 @@ h1 { font-size: 1.75rem; line-height: 1.15; font-weight: 600; }
 .files tr.row { position: relative; }
 a.file::after { content: ""; position: absolute; inset: 0; }
 .files tr.row:hover a.file span { text-decoration: underline; }
+.search { display: flex; align-items: center; width: 17rem; border: 1px solid var(--line); border-radius: 99px; background: rgba(10, 15, 36, .4); }
+.search:focus-within { border-color: var(--cyan); }
+.search input { flex: 1; min-width: 0; padding: .5rem 0 .5rem 1.125rem; border: 0; background: none; color: var(--ink); font-size: .8125rem; }
+.search input::placeholder { color: #9fadc9; opacity: 1; }
+.app .search input[type]:focus-visible { outline: none; }
+.search .icon { width: 1.125rem; height: 1.125rem; margin: 0 .875rem 0 .625rem; color: var(--dim); }
+@media (max-width: 640px) { .search { width: 100%; } }
+/* Above that link. */
+.files .actions { position: relative; z-index: 1; }
 a.file:focus-visible { outline: none; }
 a.file:focus-visible::after { outline: 2px solid var(--cyan); outline-offset: -2px; }
 .logs .what { width: 100%; overflow-wrap: anywhere; }
@@ -121,6 +130,7 @@ a.file:focus-visible::after { outline: 2px solid var(--cyan); outline-offset: -2
     .logs :is(th, tr.row td):last-child { display: none; }
 }
 :is(.files, .logs) tfoot td { background: var(--panel); font-size: .8125rem; }
+.pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .25rem; }
 .dropping { outline: 2px dashed var(--cyan); outline-offset: 4px; }
 .upload { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .75rem 1.25rem; border-top: 1px solid var(--hair); }
 .upload .name { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
@@ -260,7 +270,7 @@ summary::-webkit-details-marker { display: none; }
 }
 
 /* Rows of any kind: every other one a little lighter, and the one pointed at in colour. */
-.tbl tbody tr:nth-child(even of .row),
+.tbl tbody tr:nth-child(even of .row:not([hidden])),
 .space:nth-child(even of .space),
 .disk-row:nth-child(even of .disk-row),
 .upload:nth-child(even),

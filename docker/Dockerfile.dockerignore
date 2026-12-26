@@ -2,3 +2,5 @@
 !deploy/sudoers
 !deploy/kellari-grant
 !docker
+!deploy/kellari-connections
+docker/volume

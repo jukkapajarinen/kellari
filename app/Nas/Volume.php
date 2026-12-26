@@ -22,6 +22,13 @@ class Volume
     }
 
     /**
+     * Full enough to need attention.
+     */
+    public bool $nearly_full {
+        get => $this->used_percent >= 90;
+    }
+
+    /**
      * Sizes are floats because PHP integers end at 2 GB on 32-bit machines.
      *
      * @param  bool  $present  whether it is mounted
