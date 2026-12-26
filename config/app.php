@@ -5,4 +5,6 @@ return [
 
     'name' => env('APP_NAME', 'Kellari'),
 
+    'timezone' => env('APP_TIMEZONE', 'Europe/Helsinki'),
+
 ];
