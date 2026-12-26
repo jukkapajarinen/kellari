@@ -63,6 +63,7 @@ h1 { font-size: 1.75rem; line-height: 1.15; font-weight: 600; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: 1rem 1.25rem; }
 .card-head h2, .card-head h3 { font-size: 1rem; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .card-body { padding: 0 1.25rem 1.25rem; }
+.card-foot { padding: .625rem 1.25rem; border-top: 1px solid var(--hair); }
 .scroll { overflow-x: auto; }
 
 /* Boxed figures on the sensor cards */

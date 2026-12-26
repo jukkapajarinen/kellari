@@ -171,6 +171,7 @@
                 <div class="shot">
                     <img src="{{ route('cameras.feed', $camera) }}" alt="{{ $camera->name }}" loading="lazy" class="w-full h-full object-contain">
                 </div>
+                <div class="card-foot dim small num">{{ $camera->snapshot_captured_at?->format('d.m.Y - H:i:s') }}</div>
             </div>
         @endforeach
 
